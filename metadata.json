@@ -1,0 +1,6 @@
+{
+  "name": "Parametric Aircraft Designer Web",
+  "description": "3D parametric fighter aircraft designer with live cross-section lofting, animated control surfaces, STL/JSON export, and preliminary flight-performance analysis.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}

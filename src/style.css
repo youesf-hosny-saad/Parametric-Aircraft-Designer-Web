@@ -1,0 +1,680 @@
+:root {
+  --bg-app: #f0f0f0;
+  --bg-panel: #f4f4f4;
+  --bg-surface: #ffffff;
+  --bg-control: #f8f8f8;
+  --bg-control-hover: #e8eef6;
+  --bg-active: #d9e8fb;
+  --border-color: #b9b9b9;
+  --border-light: #d4d4d4;
+  --border-focus: #2b6cb0;
+  --text-main: #1a1a1a;
+  --text-muted: #525252;
+  --accent: #1d5fa7;
+  --font-sans: "Segoe UI", "Plus Jakarta Sans", Tahoma, Arial, sans-serif;
+  --font-mono: "Consolas", "IBM Plex Mono", monospace;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg-app);
+  color: var(--text-main);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  line-height: 1.3;
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+input,
+select {
+  font-family: inherit;
+  font-size: 11px;
+  color: var(--text-main);
+}
+
+input[type="text"],
+input[type="number"],
+select {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  border-radius: 2px;
+  height: 21px;
+  padding: 1px 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+input:focus,
+select:focus,
+button:focus-visible {
+  outline: 1px solid var(--border-focus);
+  outline-offset: 0;
+}
+
+button {
+  background: linear-gradient(180deg, #ffffff 0%, #eaeaea 100%);
+  border: 1px solid var(--border-color);
+  border-radius: 2px;
+  cursor: pointer;
+  padding: 2px 7px;
+  height: 22px;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  user-select: none;
+}
+
+button:hover {
+  background: linear-gradient(180deg, #f3f7fc 0%, #dce8f8 100%);
+  border-color: #7da2ce;
+}
+
+button:active {
+  background: #d2e2f7;
+}
+
+button.is-active {
+  background: linear-gradient(180deg, #dbe9fa 0%, #bfd6f6 100%);
+  border-color: var(--accent);
+  font-weight: 600;
+}
+
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.app-shell {
+  display: flex;
+  flex-direction: column;
+  width: 100vw;
+  height: 100vh;
+  background: var(--bg-app);
+}
+
+.app-titlebar {
+  height: 28px;
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: #ebebeb;
+  border-bottom: 1px solid var(--border-color);
+  flex-shrink: 0;
+}
+
+.app-title {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: #111111;
+  text-transform: uppercase;
+}
+
+.app-subtitle {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.app-workspace {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  padding: 6px;
+  gap: 8px;
+}
+
+/* Left Panel (~27% width) */
+.left-column {
+  width: 28%;
+  min-width: 340px;
+  max-width: 430px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.top-tabs {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  padding-left: 2px;
+  flex-shrink: 0;
+}
+
+.top-tab-btn {
+  height: 24px;
+  padding: 2px 12px;
+  border-bottom: none;
+  border-radius: 3px 3px 0 0;
+  background: #e2e2e2;
+  color: #333333;
+  font-weight: 500;
+  position: relative;
+  top: 1px;
+}
+
+.top-tab-btn.is-active {
+  background: var(--bg-surface);
+  color: #000000;
+  font-weight: 700;
+  z-index: 2;
+}
+
+.left-panel-body {
+  flex: 1;
+  min-height: 0;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* Design Sub-Tabs Strip */
+.subtab-bar {
+  display: flex;
+  align-items: stretch;
+  background: #ececec;
+  border-bottom: 1px solid var(--border-color);
+  flex-shrink: 0;
+  height: 25px;
+}
+
+.subtab-scroll-arrow {
+  width: 20px;
+  height: 100%;
+  padding: 0;
+  border: none;
+  border-left: 1px solid var(--border-color);
+  border-radius: 0;
+  background: #e8e8e8;
+  font-size: 10px;
+  flex-shrink: 0;
+}
+
+.subtab-strip {
+  flex: 1;
+  display: flex;
+  align-items: flex-end;
+  overflow-x: auto;
+  scrollbar-width: none;
+  gap: 1px;
+  padding: 2px 2px 0;
+}
+
+.subtab-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.subtab-btn {
+  height: 22px;
+  padding: 2px 9px;
+  border-bottom: none;
+  border-radius: 2px 2px 0 0;
+  background: #e1e1e1;
+  font-size: 11px;
+  flex-shrink: 0;
+}
+
+.subtab-btn.is-active {
+  background: var(--bg-surface);
+  font-weight: 600;
+  border-bottom: 1px solid var(--bg-surface);
+  position: relative;
+  top: 1px;
+}
+
+.panel-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 7px 8px;
+  background: var(--bg-surface);
+}
+
+/* Status Footer on Left Panel */
+.left-footer {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 3px 6px;
+  background: #ececec;
+  border: 1px solid var(--border-color);
+  border-top: none;
+  font-size: 11px;
+  min-height: 22px;
+}
+
+.az-el-readout {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: #111111;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.status-text {
+  color: #222222;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: right;
+  flex: 1;
+}
+
+/* Right Column: 3D Viewport + Aircraft Tools/Camera */
+.right-column {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+}
+
+.viewport-container {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  background: #f5f5f5;
+  border: 1px solid var(--border-color);
+  overflow: hidden;
+}
+
+.viewport-canvas-mount {
+  width: 100%;
+  height: 100%;
+  position: relative;
+}
+
+.viewport-overlay-stats {
+  position: absolute;
+  top: 8px;
+  left: 10px;
+  z-index: 5;
+  pointer-events: none;
+  font-size: 11px;
+  line-height: 1.45;
+  color: #111111;
+  font-variant-numeric: tabular-nums;
+  background: rgba(245, 245, 245, 0.78);
+  padding: 3px 6px;
+  border-radius: 2px;
+}
+
+.viewport-title {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 5;
+  pointer-events: none;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #111111;
+}
+
+.axis-labels-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 4;
+  overflow: hidden;
+}
+
+.axis-tick-label,
+.axis-title-label {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  font-size: 10px;
+  color: #222222;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.axis-title-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: #111111;
+}
+
+/* Fly Full-Area Workspace (when Fly tab active, overlays right side or lives nicely) */
+.fly-right-workspace {
+  flex: 1;
+  min-height: 0;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  display: flex;
+  flex-direction: column;
+  padding: 10px;
+  gap: 10px;
+  overflow-y: auto;
+}
+
+.fly-charts-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.fly-chart-card {
+  border: 1px solid var(--border-light);
+  background: #fafafa;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  height: 255px;
+}
+
+.fly-chart-title {
+  font-size: 11px;
+  font-weight: 700;
+  margin-bottom: 4px;
+  color: #1a1a1a;
+}
+
+.fly-chart-wrap {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+}
+
+.fly-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.fly-table th,
+.fly-table td {
+  border: 1px solid var(--border-light);
+  padding: 4px 7px;
+  text-align: left;
+}
+
+.fly-table th {
+  background: #ececec;
+  font-weight: 700;
+}
+
+.fly-table td.num {
+  text-align: right;
+  font-family: var(--font-mono);
+}
+
+/* Bottom Toolbar: Aircraft Tools / Camera */
+.tools-groupbox {
+  flex-shrink: 0;
+  border: 1px solid var(--border-color);
+  background: var(--bg-panel);
+  padding: 10px 8px 6px;
+  position: relative;
+  margin-top: 4px;
+}
+
+.tools-groupbox-title {
+  position: absolute;
+  top: -7px;
+  left: 8px;
+  background: var(--bg-app);
+  padding: 0 4px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #1a1a1a;
+}
+
+.tools-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.tools-gap {
+  width: 18px;
+  flex-shrink: 0;
+}
+
+.tools-row button {
+  min-width: 54px;
+  font-size: 10.5px;
+  font-weight: 500;
+  padding: 2px 8px;
+  height: 24px;
+}
+
+/* Group boxes & Form fields inside Design / Fly panels */
+.group-box {
+  border: 1px solid var(--border-light);
+  background: #fbfbfb;
+  padding: 10px 7px 7px;
+  margin-top: 9px;
+  position: relative;
+}
+
+.group-box:first-child {
+  margin-top: 4px;
+}
+
+.group-box-title {
+  position: absolute;
+  top: -7px;
+  left: 7px;
+  background: var(--bg-surface);
+  padding: 0 4px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #111111;
+}
+
+.field-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 5px;
+  min-height: 22px;
+}
+
+.field-row:last-child {
+  margin-bottom: 0;
+}
+
+.field-label {
+  width: 92px;
+  flex-shrink: 0;
+  color: #222222;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.field-label.wide {
+  width: 118px;
+}
+
+.field-label.short {
+  width: auto;
+  min-width: 24px;
+}
+
+.stepper-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.stepper-input {
+  width: 62px;
+  text-align: right;
+}
+
+.stepper-input.narrow {
+  width: 48px;
+}
+
+.step-btn {
+  width: 22px;
+  height: 21px;
+  padding: 0;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 4px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.checkbox-row input[type="checkbox"] {
+  margin: 0;
+  cursor: pointer;
+}
+
+.inline-split {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.inline-col {
+  flex: 1;
+  min-width: 0;
+}
+
+.color-btn-wrap {
+  display: inline-flex;
+  align-items: center;
+  position: relative;
+}
+
+.color-btn {
+  min-width: 58px;
+  height: 22px;
+  font-weight: 600;
+  font-size: 10.5px;
+  border: 1px solid #666666;
+  text-shadow: 0 0 2px rgba(255, 255, 255, 0.7);
+}
+
+.color-native-input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+
+.note-text {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  margin-top: 4px;
+  line-height: 1.35;
+}
+
+.section2d-box {
+  margin-top: 8px;
+  border: 1px solid var(--border-light);
+  background: #ffffff;
+  padding: 4px;
+}
+
+.section2d-canvas {
+  width: 100%;
+  height: 250px;
+  display: block;
+  cursor: crosshair;
+}
+
+.cs-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cs-card {
+  border: 1px solid #dcdcdc;
+  background: #ffffff;
+  padding: 5px 6px;
+}
+
+.cs-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.cs-card-title {
+  font-weight: 700;
+  font-size: 11px;
+}
+
+.cs-mini-fields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  margin-bottom: 4px;
+}
+
+.cs-mini-field {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.cs-mini-field label {
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+.cs-mini-field input {
+  width: 100%;
+  height: 20px;
+  text-align: right;
+}
+
+.cs-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.hidden {
+  display: none !important;
+}
+
+@media (max-width: 1080px) {
+  .left-column {
+    width: 340px;
+    min-width: 300px;
+  }
+  .fly-charts-grid {
+    grid-template-columns: 1fr;
+  }
+}
