@@ -117,7 +117,7 @@ export function buildVerticalFairingMeshes(fairingCfg, vt, centerAxisZ = 0.25) {
       upper.push({ x, y: baseOffsetY + (fairingCfg.y || 0) + dy, z: fairingCfg.z });
       lower.push({ x, y: baseOffsetY + (fairingCfg.y || 0) - dy, z: fairingCfg.z });
     }
-    const innerRing = [...upper.slice().reverse(), ...lower.slice(1)];
+    const innerRing = [...upper.slice().reverse(), ...lower.slice(1, halfSamples)];
     const outerRing = sampleVerticalAirfoilRing(vt, outerH, side, baseOffsetY, halfSamples);
 
     const rings = [];

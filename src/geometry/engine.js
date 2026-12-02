@@ -5,8 +5,8 @@
  * Coordinate system: X nose->tail, Y spanwise (+ right), Z vertical up.
  */
 
-import { buildLoftedMeshData, clamp, DEG_TO_RAD, smoothstep01 } from './math.js';
 import { generateNaca4Loop } from './airfoil.js';
+import { buildLoftedMeshData, clamp, DEG_TO_RAD, smoothstep01 } from './math.js';
 
 export const ENGINE_PLACEMENTS = [
   { value: 'rear-fuselage', label: 'Rear Fuselage' },
@@ -116,7 +116,9 @@ export function applyEnginePlacementPreset(enginesCfg, state) {
  * }>}
  */
 export function computeEngineInstances(eng, state) {
-  const count = clamp(Math.round(Number(eng.count) || 1), 1, 4);
+  const rawCount = Number(eng.count);
+  if (rawCount <= 0) return [];
+  const count = clamp(Math.round(rawCount || 1), 1, 4);
   const placement = eng.placement || 'rear-fuselage';
   const baseX = Number(eng.x) || 15.6;
   const yOff = Math.max(0, Number(eng.yOffset) || 0);
@@ -350,8 +352,77 @@ function buildEnginePylon(inst, state) {
   return buildLoftedMeshData(rings, { capStart: true, capEnd: true, flipWinding: false });
 }
 
+function buildPropellerAssembly(inst, engCfg) {
+  const parts = [];
+  const propD = clamp(Number(engCfg.propDiameter) || inst.diameter * 2.4, 0.5, 6.0);
+  const propR = propD * 0.5;
+  const blades = clamp(Math.round(Number(engCfg.propBlades) || 3), 2, 5);
+  const isPusher = engCfg.propPosition === 'pusher';
+  const pitchRad = inst.pitchDeg * DEG_TO_RAD;
+  const toeRad = (inst.y >= 0 ? 1 : -1) * inst.toeDeg * DEG_TO_RAD;
+
+  const toWorld = (lx, ly, lz) => {
+    const r = rotatePointAroundOrigin(lx, ly, lz, pitchRad, toeRad);
+    return { x: inst.x + r.x, y: inst.y + r.y, z: inst.z + r.z };
+  };
+
+  // Spinner cone at nose (tractor) or tail (pusher)
+  const spinXBase = isPusher ? inst.length + inst.nozzleLength * 0.5 : 0;
+  const spinXTip = isPusher ? spinXBase + inst.diameter * 0.58 : -inst.diameter * 0.55;
+  const spinR = inst.diameter * 0.44 * (isPusher ? inst.nozzleRatio : inst.inletRatio);
+  const spinRings = [];
+  const nPts = 18;
+  for (let i = 0; i <= 5; i++) {
+    const u = i / 5;
+    const lx = spinXBase + (spinXTip - spinXBase) * u;
+    const rad = Math.max(0.012, spinR * Math.pow(1 - u, 0.75));
+    const ring = [];
+    for (let k = 0; k < nPts; k++) {
+      const a = (2 * Math.PI * k) / nPts;
+      ring.push(toWorld(lx, rad * Math.cos(a), rad * Math.sin(a)));
+    }
+    spinRings.push(ring);
+  }
+  parts.push(buildLoftedMeshData(spinRings, { capStart: true, capEnd: true, flipWinding: isPusher }));
+
+  // Propeller blades radiating in Y-Z plane
+  const bladeX = (spinXBase + spinXTip) * 0.5;
+  const maxChord = clamp(propD * 0.085, 0.05, 0.45);
+  const foil = generateNaca4Loop('0012', maxChord, maxChord * 0.14, 8);
+  const bladeAngleBase = 0.42;
+
+  for (let b = 0; b < blades; b++) {
+    const az = bladeAngleBase + (2 * Math.PI * b) / blades;
+    const cosA = Math.cos(az);
+    const sinA = Math.sin(az);
+    const rings = [];
+    for (const [rFrac, cScale, twistDeg] of [
+      [0.12, 0.55, 34],
+      [0.45, 1.0, 22],
+      [0.85, 0.82, 14],
+      [1.0, 0.42, 10],
+    ]) {
+      const r = propR * rFrac;
+      const tw = twistDeg * DEG_TO_RAD;
+      const cosTw = Math.cos(tw);
+      const sinTw = Math.sin(tw);
+      const ring = foil.map((pt) => {
+        const cx = (pt.x - 0.35 * maxChord) * cScale;
+        const cz = pt.z * cScale;
+        const dx = cx * sinTw + cz * cosTw;
+        const dt = cx * cosTw - cz * sinTw;
+        return toWorld(bladeX + dx, r * cosA - dt * sinA, r * sinA + dt * cosA);
+      });
+      rings.push(ring);
+    }
+    parts.push(buildLoftedMeshData(rings, { capStart: true, capEnd: true, flipWinding: false }));
+  }
+
+  return parts;
+}
+
 /**
- * Build all engine nacelles, exhaust nozzles, dark interiors, and optional pylons.
+ * Build all engine nacelles, exhaust nozzles, dark interiors, propellers, and optional pylons.
  * @param {any} enginesCfg
  * @param {any} state
  * @returns {{
@@ -360,6 +431,7 @@ function buildEnginePylon(inst, state) {
  *   nozzles: Array<any>,
  *   darkInteriors: Array<any>,
  *   pylons: Array<any>,
+ *   propellers: Array<any>,
  *   bounds: { minX: number, maxX: number, minY: number, maxY: number, minZ: number, maxZ: number } | null
  * }}
  */
@@ -369,6 +441,7 @@ export function buildEnginesGeometryData(enginesCfg, state) {
   const nozzles = [];
   const darkInteriors = [];
   const pylons = [];
+  const propellers = [];
 
   let minX = Infinity;
   let maxX = -Infinity;
@@ -383,7 +456,7 @@ export function buildEnginesGeometryData(enginesCfg, state) {
     nozzles.push(unit.nozzle);
     darkInteriors.push(unit.intakeDark, unit.exhaustDark);
 
-    const r = inst.diameter * 0.5;
+    const r = Math.max(inst.diameter * 0.5, enginesCfg.hasPropeller ? (enginesCfg.propDiameter || 1.5) * 0.5 : 0);
     minX = Math.min(minX, inst.x);
     maxX = Math.max(maxX, inst.x + inst.length + inst.nozzleLength);
     minY = Math.min(minY, inst.y - r);
@@ -394,6 +467,9 @@ export function buildEnginesGeometryData(enginesCfg, state) {
     if (enginesCfg.showPylons && (inst.isWingMounted || inst.isSidePod || inst.isCenterTail)) {
       pylons.push(buildEnginePylon(inst, state));
     }
+    if (enginesCfg.hasPropeller) {
+      propellers.push(...buildPropellerAssembly(inst, enginesCfg));
+    }
   }
 
   return {
@@ -402,6 +478,7 @@ export function buildEnginesGeometryData(enginesCfg, state) {
     nozzles,
     darkInteriors,
     pylons,
+    propellers,
     bounds: instances.length
       ? { minX, maxX, minY, maxY, minZ, maxZ }
       : null,

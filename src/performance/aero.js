@@ -13,12 +13,15 @@ import { computeIsa, ISA_G0 } from './isa.js';
 
 /**
  * Available thrust [N] at density ratio sigma and airspeed V [m/s].
- * @param {object} perf
+ * @param {any} perf
  * @param {number} sigma - rho / rho0
  * @param {number} V - True airspeed [m/s]
  * @returns {number} [N]
  */
 export function computeThrustAvailable(perf, sigma, V) {
+  if (perf.engineType === 'glider') {
+    return 0;
+  }
   if (perf.engineType === 'piston-prop') {
     const lapse = Math.max(0, 1.132 * sigma - 0.132);
     const etaP = 0.8;
@@ -28,6 +31,30 @@ export function computeThrustAvailable(perf, sigma, V) {
   }
   const m = perf.engineType === 'turbojet' ? 0.7 : 0.85;
   return Math.max(0, perf.seaLevelThrustN * Math.pow(Math.max(0, sigma), m));
+}
+
+/**
+ * Resolve lifting reference metrics (fixed wing or VTOL rotor disk equivalent).
+ * @param {any} state
+ */
+export function resolveAeroReference(state) {
+  if (!state.wing?.on && state.rotor?.on) {
+    const d = Math.max(1, Number(state.rotor.mainRotorDiameter) || 3.4);
+    const diskArea = Math.PI * (0.5 * d) * (0.5 * d);
+    const area = Math.max(1.2, diskArea * 0.24);
+    return {
+      area,
+      aspectRatio: 6.0,
+      span: d,
+      mac: d * 0.25,
+      isRotorcraft: true,
+      diskArea,
+    };
+  }
+  return {
+    ...computeWingPlanformMetrics(state.wing),
+    isRotorcraft: false,
+  };
 }
 
 /**
@@ -55,24 +82,29 @@ export function computeStallSpeed(weightN, rho, areaS, clMax) {
 
 /**
  * Run complete performance sweep at selected altitude + altitude envelope up to 20 km.
- * @param {object} state - Full app state
+ * @param {any} state - Full app state
  */
 export function analyzeFlightPerformance(state) {
   const perf = state.performance;
-  const wingMetrics = computeWingPlanformMetrics(state.wing);
+  const wingMetrics = resolveAeroReference(state);
   const S = Math.max(1, wingMetrics.area);
   const AR = Math.max(1, wingMetrics.aspectRatio);
   const K = computeK(perf.oswaldE, AR);
-  const W = Math.max(500, perf.mtowKg) * ISA_G0;
+  const W = Math.max(50, perf.mtowKg) * ISA_G0;
 
   const atm = computeIsa(perf.altitudeM, perf.isaTempOffsetC);
-  const vsClean = computeStallSpeed(W, atm.rho, S, perf.clMaxClean);
-  const vsTakeoff = computeStallSpeed(W, atm.rho, S, perf.clMaxTakeoff);
-  const vsLanding = computeStallSpeed(W, atm.rho, S, perf.clMaxLanding);
+  const vsClean = wingMetrics.isRotorcraft ? 0 : computeStallSpeed(W, atm.rho, S, perf.clMaxClean);
+  const vsTakeoff = wingMetrics.isRotorcraft ? 0 : computeStallSpeed(W, atm.rho, S, perf.clMaxTakeoff);
+  const vsLanding = wingMetrics.isRotorcraft ? 0 : computeStallSpeed(W, atm.rho, S, perf.clMaxLanding);
 
   // Speed sweep at design altitude
-  const vStart = Math.max(15, vsClean * 0.85);
-  const vEnd = Math.max(vStart + 120, 420);
+  const isGlider = perf.engineType === 'glider';
+  const vStart = wingMetrics.isRotorcraft ? 12 : Math.max(12, vsClean * 0.85);
+  const vEnd = wingMetrics.isRotorcraft
+    ? 110
+    : isGlider || perf.engineType === 'piston-prop'
+    ? Math.max(vStart + 70, 120)
+    : Math.max(vStart + 120, 420);
   const nPts = 80;
 
   const speeds = [];
@@ -99,7 +131,9 @@ export function analyzeFlightPerformance(state) {
     rocCurve.push(roc);
   }
 
-  const maxSpeedAtAlt = findMaxSpeedAtAltitude(W, S, perf, K, atm);
+  const maxSpeedAtAlt = isGlider
+    ? findBestGlideSpeed(W, S, perf, K, atm, vsClean)
+    : findMaxSpeedAtAltitude(W, S, perf, K, atm, wingMetrics.isRotorcraft);
   const maxRocAtAlt = Math.max(...rocCurve);
 
   // Altitude sweep 0..20,000 m
@@ -111,8 +145,8 @@ export function analyzeFlightPerformance(state) {
 
   for (let h = 0; h <= 20000; h += 500) {
     const aH = computeIsa(h, perf.isaTempOffsetC);
-    const vsH = computeStallSpeed(W, aH.rho, S, perf.clMaxClean);
-    const { vMin, vMax, rocMax } = evaluateAltitudeSlice(W, S, perf, K, aH, vsH);
+    const vsH = wingMetrics.isRotorcraft ? 0 : computeStallSpeed(W, aH.rho, S, perf.clMaxClean);
+    const { vMin, vMax, rocMax } = evaluateAltitudeSlice(W, S, perf, K, aH, vsH, wingMetrics.isRotorcraft);
     altitudes.push(h);
     rocMaxVsAlt.push(rocMax);
     vMaxVsAlt.push(vMax);
@@ -121,8 +155,8 @@ export function analyzeFlightPerformance(state) {
   }
 
   // Interpolate ceilings from rocMaxVsAlt
-  const serviceCeiling = findAltitudeCrossing(altitudes, rocMaxVsAlt, 0.5);
-  const absoluteCeiling = findAltitudeCrossing(altitudes, rocMaxVsAlt, 0.0);
+  const serviceCeiling = isGlider ? 0 : findAltitudeCrossing(altitudes, rocMaxVsAlt, 0.5);
+  const absoluteCeiling = isGlider ? 0 : findAltitudeCrossing(altitudes, rocMaxVsAlt, 0.0);
 
   return {
     wingMetrics,
@@ -153,15 +187,22 @@ export function analyzeFlightPerformance(state) {
   };
 }
 
-function evaluateAltitudeSlice(W, S, perf, K, atm, vsH) {
+function findBestGlideSpeed(W, S, perf, K, atm, vsClean) {
+  const clBest = Math.sqrt(Math.max(1e-4, perf.cd0 / Math.max(1e-5, K)));
+  const vBg = Math.sqrt((2 * W) / Math.max(1e-4, atm.rho * S * clBest));
+  return Math.max(vsClean * 1.15, vBg);
+}
+
+function evaluateAltitudeSlice(W, S, perf, K, atm, vsH, isRotorcraft = false) {
   let rocMax = -Infinity;
   let vMin = null;
   let vMax = null;
-  const vSweepMax = 550;
+  const vSweepMin = isRotorcraft ? 10 : Math.max(15, vsH * 0.9);
+  const vSweepMax = isRotorcraft || perf.engineType === 'piston-prop' ? 180 : 550;
   const steps = 110;
 
   for (let i = 0; i <= steps; i++) {
-    const V = Math.max(15, vsH * 0.9) + ((vSweepMax - Math.max(15, vsH * 0.9)) * i) / steps;
+    const V = vSweepMin + ((vSweepMax - vSweepMin) * i) / steps;
     const q = 0.5 * atm.rho * V * V;
     const cl = W / Math.max(1e-4, q * S);
     const cd = perf.cd0 + K * cl * cl;
@@ -183,9 +224,9 @@ function evaluateAltitudeSlice(W, S, perf, K, atm, vsH) {
   };
 }
 
-function findMaxSpeedAtAltitude(W, S, perf, K, atm) {
-  const vs = computeStallSpeed(W, atm.rho, S, perf.clMaxClean);
-  const res = evaluateAltitudeSlice(W, S, perf, K, atm, vs);
+function findMaxSpeedAtAltitude(W, S, perf, K, atm, isRotorcraft = false) {
+  const vs = isRotorcraft ? 10 : computeStallSpeed(W, atm.rho, S, perf.clMaxClean);
+  const res = evaluateAltitudeSlice(W, S, perf, K, atm, vs, isRotorcraft);
   return res.vMax ?? vs;
 }
 

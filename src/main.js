@@ -9,6 +9,7 @@ import { AircraftBuilder } from './geometry/aircraft.js';
 import { parseConfigJson, saveConfigJson } from './io/json.js';
 import { exportAircraftBinaryStl } from './io/stl.js';
 import { AircraftViewport } from './scene/viewport.js';
+import { AIRCRAFT_PRESET_GROUPS, createPresetConfig, getPresetById } from './state/presets.js';
 import { AircraftStore } from './state/store.js';
 import { PanelsRenderer } from './ui/panels.js';
 import { StatusBar } from './ui/status.js';
@@ -22,6 +23,7 @@ const DESIGN_TABS = [
   'Cockpit',
   'Air Inlet',
   'Engines',
+  'Rotor / VTOL',
 ];
 
 function createApp() {
@@ -36,11 +38,35 @@ function createApp() {
   titlebar.className = 'app-titlebar';
   const title = document.createElement('div');
   title.className = 'app-title';
-  title.textContent = 'PARAMETRIC AIRCRAFT DESIGNER WEB - VERSION 3';
+  title.textContent = 'PARAMETRIC AIRCRAFT DESIGNER WEB - VERSION 4';
+
+  const titleControls = document.createElement('div');
+  titleControls.className = 'app-titlebar-controls';
+  const presetLabel = document.createElement('label');
+  presetLabel.className = 'preset-label';
+  presetLabel.textContent = 'Initial Model:';
+  const presetSelect = document.createElement('select');
+  presetSelect.className = 'preset-select';
+  presetSelect.setAttribute('aria-label', 'Initial Aircraft Model');
+  for (const grp of AIRCRAFT_PRESET_GROUPS) {
+    const og = document.createElement('optgroup');
+    og.label = grp.label;
+    for (const item of grp.items) {
+      const opt = document.createElement('option');
+      opt.value = item.id;
+      opt.textContent = item.name;
+      og.appendChild(opt);
+    }
+    presetSelect.appendChild(og);
+  }
+  presetSelect.value = 'f16';
+  presetLabel.appendChild(presetSelect);
+
   const subtitle = document.createElement('div');
   subtitle.className = 'app-subtitle';
-  subtitle.textContent = 'V3 • Transparent Floor, Glass View & Variable Transparency';
-  titlebar.append(title, subtitle);
+  subtitle.textContent = 'V4 • 10 Engineering Presets, Glass View & Transparent Floor';
+  titleControls.append(presetLabel, subtitle);
+  titlebar.append(title, titleControls);
   shell.appendChild(titlebar);
 
   // Main Workspace (Left Panel + Right Viewport)
@@ -253,8 +279,8 @@ function createApp() {
   shell.appendChild(workspace);
   rootEl.appendChild(shell);
 
-  // Instantiate Core Subsystems
-  const store = new AircraftStore();
+  // Instantiate Core Subsystems (Version 4 opens on F-16 Fighting Falcon)
+  const store = new AircraftStore(createPresetConfig('f16'));
   const statusBar = new StatusBar(azElSpan, statusSpan);
   const aircraftBuilder = new AircraftBuilder();
   const viewport = new AircraftViewport(canvasMount, axisLabelsLayer, aircraftBuilder.root, {
@@ -281,11 +307,22 @@ function createApp() {
     for (const [val, b] of presetBtns.entries()) {
       b.classList.toggle('is-active', pct === val);
     }
+    if (state.ui?.presetId && presetSelect.value !== state.ui.presetId) {
+      presetSelect.value = state.ui.presetId;
+    }
   };
 
   const updateOverlayStats = (state) => {
     const m = aircraftBuilder.computeOverlayMetrics(state);
-    overlayStats.innerHTML = `L = ${m.length.toFixed(2)} m<br>Max width = ${m.maxWidth.toFixed(2)} m<br>Wing span = ${m.wingSpan.toFixed(2)} m`;
+    const lines = [
+      `L = ${m.length.toFixed(2)} m`,
+      `Max width = ${m.maxWidth.toFixed(2)} m`,
+      `Wing span = ${m.wingSpan.toFixed(2)} m`,
+    ];
+    if (m.rotorDiameter > 0) {
+      lines.push(`Rotor dia = ${m.rotorDiameter.toFixed(2)} m`);
+    }
+    overlayStats.innerHTML = lines.join('<br>');
   };
 
   // Control-surface sinusoidal animation callback
@@ -399,6 +436,24 @@ function createApp() {
   };
 
   store.subscribe(applyStoreUpdate);
+
+  // Preset Model Switcher
+  presetSelect.addEventListener('change', () => {
+    const id = presetSelect.value;
+    const info = getPresetById(id);
+    const nextCfg = createPresetConfig(id);
+    // Preserve current active design/fly tab & display settings when browsing models
+    const curState = store.getState();
+    nextCfg.ui.topTab = curState.ui.topTab;
+    nextCfg.ui.units = curState.ui.units;
+    nextCfg.display = { ...(curState.display || { glassMode: false, transparencyPct: 0 }) };
+    store.loadPreset(nextCfg, info.name);
+    viewport.setViewPreset(viewport.activeView, true);
+    syncCameraToolButtons();
+    if (nextCfg.ui.topTab === 'Design') {
+      viewport.handleResize();
+    }
+  });
 
   // Top Tabs & Sub-Tabs Handlers
   btnDesignTab.addEventListener('click', () => {
@@ -579,6 +634,7 @@ function createApp() {
   const initState = store.getState();
   aircraftBuilder.rebuild(initState, ['all']);
   viewport.updateBoundsFromState(initState);
+  viewport.setViewPreset('3D', true);
   updateOverlayStats(initState);
   syncTabsVisibility(initState);
   syncCameraToolButtons();

@@ -13,6 +13,7 @@ import { buildFuselageGeometryData } from './fuselage.js';
 import { buildInletGeometryData } from './inlet.js';
 import { DEG_TO_RAD } from './math.js';
 import { buildHorizontalSurfaceMeshes, buildVerticalTailMeshes } from './planform.js';
+import { buildRotorGeometryData } from './rotor.js';
 
 function createBufferGeometry(meshData) {
   const geo = new THREE.BufferGeometry();
@@ -80,6 +81,7 @@ export class AircraftBuilder {
       cockpit: new THREE.Group(),
       inlet: new THREE.Group(),
       engines: new THREE.Group(),
+      rotor: new THREE.Group(),
     };
 
     for (const [key, grp] of Object.entries(this.groups)) {
@@ -92,6 +94,7 @@ export class AircraftBuilder {
       fuselage: null,
       horizontalTail: null,
       verticalTail: null,
+      rotor: null,
     };
 
     // Animated hinge pivots: { flap: [{group, axis, sign}], ... }
@@ -135,6 +138,9 @@ export class AircraftBuilder {
     }
     if (all || dirty.includes('engines') || dirty.includes('wing') || dirty.includes('fuselage')) {
       this.rebuildEngines(state);
+    }
+    if (all || dirty.includes('rotor') || dirty.includes('fuselage')) {
+      this.rebuildRotor(state);
     }
 
     this.applyControlDeflections(state);
@@ -399,17 +405,18 @@ export class AircraftBuilder {
     const grp = this.groups.engines;
     disposeGroupContents(grp);
     const eng = state.engines;
-    if (!eng || !eng.on) {
+    if (!eng || !eng.on || Number(eng.count) <= 0) {
       grp.visible = false;
       return;
     }
     grp.visible = true;
 
-    const { cowls, nozzles, darkInteriors, pylons } = buildEnginesGeometryData(eng, state);
+    const { cowls, nozzles, darkInteriors, pylons, propellers } = buildEnginesGeometryData(eng, state);
     const cowlMat = makeSurfaceMaterial(eng.color || '#6e7378', { roughness: 0.32, metalness: 0.35 });
     const nozzleMat = makeSurfaceMaterial('#35393f', { roughness: 0.28, metalness: 0.55 });
     const darkMat = makeSurfaceMaterial('#181a1d', { roughness: 0.88, metalness: 0.08 });
     const pylonMat = makeSurfaceMaterial('#8c9096', { roughness: 0.38, metalness: 0.24 });
+    const propMat = makeSurfaceMaterial('#2b2f36', { roughness: 0.34, metalness: 0.42 });
 
     cowls.forEach((c, idx) => {
       const m = new THREE.Mesh(createBufferGeometry(c), idx === 0 ? cowlMat : cowlMat.clone());
@@ -437,6 +444,53 @@ export class AircraftBuilder {
       grp.add(m);
     });
     if (pylons.length === 0) pylonMat.dispose();
+
+    (propellers || []).forEach((p, idx) => {
+      const m = new THREE.Mesh(createBufferGeometry(p), idx === 0 ? propMat : propMat.clone());
+      m.castShadow = true;
+      grp.add(m);
+    });
+    if (!propellers || propellers.length === 0) propMat.dispose();
+  }
+
+  rebuildRotor(state) {
+    const grp = this.groups.rotor;
+    disposeGroupContents(grp);
+    const rot = state.rotor;
+    if (!rot || !rot.on) {
+      grp.visible = false;
+      this.componentBounds.rotor = null;
+      return;
+    }
+    grp.visible = true;
+
+    const { hubs, blades, skids, bounds } = buildRotorGeometryData(rot, state);
+    this.componentBounds.rotor = bounds;
+
+    const hubMat = makeSurfaceMaterial('#474c54', { roughness: 0.36, metalness: 0.45 });
+    const bladeMat = makeSurfaceMaterial(rot.color || '#363b42', { roughness: 0.42, metalness: 0.25 });
+    const skidMat = makeSurfaceMaterial('#595f66', { roughness: 0.40, metalness: 0.40 });
+
+    hubs.forEach((h, idx) => {
+      const m = new THREE.Mesh(createBufferGeometry(h), idx === 0 ? hubMat : hubMat.clone());
+      m.castShadow = true;
+      grp.add(m);
+    });
+    if (hubs.length === 0) hubMat.dispose();
+
+    blades.forEach((b, idx) => {
+      const m = new THREE.Mesh(createBufferGeometry(b), idx === 0 ? bladeMat : bladeMat.clone());
+      m.castShadow = true;
+      grp.add(m);
+    });
+    if (blades.length === 0) bladeMat.dispose();
+
+    skids.forEach((s, idx) => {
+      const m = new THREE.Mesh(createBufferGeometry(s), idx === 0 ? skidMat : skidMat.clone());
+      m.castShadow = true;
+      grp.add(m);
+    });
+    if (skids.length === 0) skidMat.dispose();
   }
 
   /**
@@ -523,10 +577,11 @@ export class AircraftBuilder {
   computeOverlayMetrics(state) {
     const L = state.fuselage.on ? Number(state.fuselage.length) || 0 : 0;
     const span = state.wing.on ? Number(state.wing.span) || 0 : 0;
+    const rotorDiameter = state.rotor?.on ? Number(state.rotor.mainRotorDiameter) || 0 : 0;
 
     let minY = Infinity;
     let maxY = -Infinity;
-    for (const key of ['fuselage', 'horizontalTail', 'verticalTail']) {
+    for (const key of ['fuselage', 'horizontalTail', 'verticalTail', 'rotor']) {
       const b = this.componentBounds[key];
       if (!b) continue;
       if (b.minY < minY) minY = b.minY;
@@ -538,6 +593,7 @@ export class AircraftBuilder {
       length: L,
       maxWidth,
       wingSpan: span,
+      rotorDiameter,
     };
   }
 }

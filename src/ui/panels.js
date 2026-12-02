@@ -71,6 +71,9 @@ export class PanelsRenderer {
       case 'Engines':
         this.renderEnginesTab(state);
         break;
+      case 'Rotor / VTOL':
+        this.renderRotorTab(state);
+        break;
       default:
         this.renderFuselageTab(state);
     }
@@ -1534,7 +1537,25 @@ export class PanelsRenderer {
         })
       );
     };
-    addCkNum('LENGTH [m]', 'length', 0.2, 0.5, 14, 2);
+    box.appendChild(
+      createNumberStepper({
+        label: 'START X [m]',
+        value: Number.isFinite(Number(ck.x)) ? Number(ck.x) : 2.5,
+        step: 0.1,
+        min: 0.1,
+        max: Math.max(2, state.fuselage.length - 0.5),
+        decimals: 2,
+        wideLabel: true,
+        onChange: (val) =>
+          this.store.update(
+            (d) => {
+              d.cockpit.x = val;
+            },
+            { dirty: ['cockpit'], status: `Cockpit start X = ${val.toFixed(2)} m` }
+          ),
+      })
+    );
+    addCkNum('LENGTH [m]', 'length', 0.2, 0.4, 14, 2);
     addCkNum('BULB (up / down)', 'bulb', 0.05, -0.5, 2, 2);
     addCkNum('BULB POS.', 'bulbPos', 0.05, 0.1, 0.9, 2);
     addCkNum('EDGE WIDTH', 'edgeWidth', 0.05, 0.2, 0.98, 2);
@@ -1684,6 +1705,7 @@ export class PanelsRenderer {
       createSelect({
         label: 'Number of Engines',
         options: [
+          { value: 0, label: '0 Engines (Unpowered Glider)' },
           { value: 1, label: '1 Engine (Single)' },
           { value: 2, label: '2 Engines (Twin)' },
           { value: 3, label: '3 Engines (Tri-Engine)' },
@@ -1697,16 +1719,24 @@ export class PanelsRenderer {
             (d) => {
               const prevCount = Math.max(1, d.engines.count || 1);
               d.engines.count = nextCount;
-              if (d.engines.placement !== 'custom') {
-                applyEnginePlacementPreset(d.engines, d);
+              if (nextCount === 0) {
+                d.engines.on = false;
+                d.performance.engineType = 'glider';
+                d.performance.seaLevelThrustN = 0;
+                d.performance.seaLevelPowerW = 0;
+              } else {
+                d.engines.on = true;
+                if (d.engines.placement !== 'custom') {
+                  applyEnginePlacementPreset(d.engines, d);
+                }
+                const ratio = nextCount / prevCount;
+                d.performance.seaLevelThrustN = Math.round(d.performance.seaLevelThrustN * ratio);
+                d.performance.seaLevelPowerW = Math.round(d.performance.seaLevelPowerW * ratio);
               }
-              const ratio = nextCount / prevCount;
-              d.performance.seaLevelThrustN = Math.round(d.performance.seaLevelThrustN * ratio);
-              d.performance.seaLevelPowerW = Math.round(d.performance.seaLevelPowerW * ratio);
             },
             {
               dirty: ['engines', 'performance'],
-              status: `Engine count set to ${nextCount} (${eng.placement})`,
+              status: nextCount === 0 ? 'Unpowered glider (0 engines)' : `Engine count set to ${nextCount} (${eng.placement})`,
             }
           );
         },
@@ -1749,13 +1779,24 @@ export class PanelsRenderer {
       })
     );
 
-    const perEngThrustKN = (state.performance.seaLevelThrustN / Math.max(1, eng.count)) * 0.001;
-    const perEngThrustLbf = (state.performance.seaLevelThrustN / Math.max(1, eng.count)) * 0.224809;
+    const effCount = Math.max(0, Number(eng.count) || 0);
     const propInfo = document.createElement('div');
     propInfo.className = 'note-text';
-    propInfo.textContent = isImp
-      ? `Total SL Thrust: ${(state.performance.seaLevelThrustN * 0.224809).toFixed(0)} lbf (${eng.count} x ${perEngThrustLbf.toFixed(0)} lbf)`
-      : `Total SL Thrust: ${(state.performance.seaLevelThrustN * 0.001).toFixed(1)} kN (${eng.count} x ${perEngThrustKN.toFixed(1)} kN)`;
+    if (effCount === 0 || state.performance.engineType === 'glider') {
+      propInfo.textContent = 'Unpowered configuration (0 thrust / glider)';
+    } else if (state.performance.engineType === 'piston-prop') {
+      const totalKw = state.performance.seaLevelPowerW * 0.001;
+      const totalHp = state.performance.seaLevelPowerW * 0.00134102;
+      propInfo.textContent = isImp
+        ? `Total SL Power: ${totalHp.toFixed(0)} hp (${effCount} x ${(totalHp / effCount).toFixed(0)} hp)`
+        : `Total SL Power: ${totalKw.toFixed(1)} kW (${effCount} x ${(totalKw / effCount).toFixed(1)} kW)`;
+    } else {
+      const perEngThrustKN = (state.performance.seaLevelThrustN / effCount) * 0.001;
+      const perEngThrustLbf = (state.performance.seaLevelThrustN / effCount) * 0.224809;
+      propInfo.textContent = isImp
+        ? `Total SL Thrust: ${(state.performance.seaLevelThrustN * 0.224809).toFixed(0)} lbf (${effCount} x ${perEngThrustLbf.toFixed(0)} lbf)`
+        : `Total SL Thrust: ${(state.performance.seaLevelThrustN * 0.001).toFixed(1)} kN (${effCount} x ${perEngThrustKN.toFixed(1)} kN)`;
+    }
     topBox.appendChild(propInfo);
     this.panelContainer.appendChild(topBox);
 
@@ -1821,6 +1862,134 @@ export class PanelsRenderer {
     geoBox.appendChild(rstRow);
 
     this.panelContainer.appendChild(geoBox);
+
+    const propellerBox = createGroupBox('Propeller (Turboprop / Piston-Prop)');
+    propellerBox.appendChild(
+      createCheckbox({
+        label: 'PROPELLER ON',
+        checked: Boolean(eng.hasPropeller),
+        onChange: (val) =>
+          this.store.update(
+            (d) => {
+              d.engines.hasPropeller = val;
+            },
+            { dirty: ['engines'], status: `Propeller ${val ? 'ON' : 'OFF'}` }
+          ),
+      })
+    );
+    propellerBox.appendChild(
+      createSelect({
+        label: 'Prop Position',
+        options: [
+          { value: 'tractor', label: 'Tractor (Nose)' },
+          { value: 'pusher', label: 'Pusher (Aft)' },
+        ],
+        value: eng.propPosition || 'tractor',
+        wideLabel: true,
+        onChange: (val) =>
+          this.store.update(
+            (d) => {
+              d.engines.propPosition = val;
+            },
+            { dirty: ['engines'], status: `Propeller position: ${val}` }
+          ),
+      })
+    );
+    addEngNum(propellerBox, 'Prop Diameter [m]', 'propDiameter', 0.1, 0.5, 5.5, 2);
+    addEngNum(propellerBox, 'Blade Count', 'propBlades', 1, 2, 5, 0);
+    this.panelContainer.appendChild(propellerBox);
+  }
+
+  renderRotorTab(state) {
+    const rot = state.rotor || createDefaultConfig().rotor;
+    const mainBox = createGroupBox('VTOL Rotorcraft & Landing Skids');
+    const hdr = document.createElement('div');
+    hdr.className = 'field-row';
+    hdr.style.justifyContent = 'space-between';
+    hdr.appendChild(
+      createCheckbox({
+        label: 'ROTOR SYSTEM ON',
+        checked: Boolean(rot.on),
+        onChange: (val) =>
+          this.store.update(
+            (d) => {
+              if (!d.rotor) d.rotor = createDefaultConfig().rotor;
+              d.rotor.on = val;
+            },
+            { dirty: ['rotor'], status: `Rotor system ${val ? 'ON' : 'OFF'}` }
+          ),
+      })
+    );
+    hdr.appendChild(
+      createColorButton({
+        label: 'COLOR',
+        color: rot.color || '#363b42',
+        onChange: (hex) =>
+          this.store.update(
+            (d) => {
+              if (!d.rotor) d.rotor = createDefaultConfig().rotor;
+              d.rotor.color = hex;
+            },
+            { dirty: ['rotor'], status: `Rotor blade color set to ${hex}` }
+          ),
+      })
+    );
+    mainBox.appendChild(hdr);
+
+    const addRotNum = (box, label, key, step, min, max, dec = 2) => {
+      box.appendChild(
+        createNumberStepper({
+          label,
+          value: rot[key] ?? 0,
+          step,
+          min,
+          max,
+          decimals: dec,
+          wideLabel: true,
+          onChange: (val) =>
+            this.store.update(
+              (d) => {
+                if (!d.rotor) d.rotor = createDefaultConfig().rotor;
+                d.rotor[key] = val;
+              },
+              { dirty: ['rotor'], status: `Rotor ${label} = ${val}` }
+            ),
+        })
+      );
+    };
+
+    addRotNum(mainBox, 'Main Diameter [m]', 'mainRotorDiameter', 0.25, 1.0, 22.0, 2);
+    addRotNum(mainBox, 'Main Blades', 'mainBladeCount', 1, 2, 6, 0);
+    addRotNum(mainBox, 'Blade Chord [m]', 'mainBladeChord', 0.02, 0.05, 0.8, 2);
+    addRotNum(mainBox, 'Mast X [m]', 'mastX', 0.1, 0.2, 20, 2);
+    addRotNum(mainBox, 'Mast Z [m]', 'mastZ', 0.05, -1, 5, 2);
+    addRotNum(mainBox, 'Mast Height [m]', 'mastHeight', 0.05, 0.1, 3, 2);
+    this.panelContainer.appendChild(mainBox);
+
+    const tailBox = createGroupBox('Tail Rotor & Landing Skids');
+    addRotNum(tailBox, 'Tail Diameter [m]', 'tailRotorDiameter', 0.05, 0.2, 5.0, 2);
+    addRotNum(tailBox, 'Tail Blades', 'tailBladeCount', 1, 2, 4, 0);
+    addRotNum(tailBox, 'Tail Rotor X [m]', 'tailRotorX', 0.1, 0.5, 25, 2);
+    addRotNum(tailBox, 'Tail Rotor Y [m]', 'tailRotorY', 0.02, -1, 1, 2);
+    addRotNum(tailBox, 'Tail Rotor Z [m]', 'tailRotorZ', 0.05, -1, 5, 2);
+    tailBox.appendChild(
+      createCheckbox({
+        label: 'LANDING SKIDS ON',
+        checked: rot.skidsOn !== false,
+        onChange: (val) =>
+          this.store.update(
+            (d) => {
+              if (!d.rotor) d.rotor = createDefaultConfig().rotor;
+              d.rotor.skidsOn = val;
+            },
+            { dirty: ['rotor'], status: `Landing skids ${val ? 'ON' : 'OFF'}` }
+          ),
+      })
+    );
+    addRotNum(tailBox, 'Skid Width [m]', 'skidWidth', 0.1, 0.4, 5, 2);
+    addRotNum(tailBox, 'Skid Length [m]', 'skidLength', 0.1, 0.6, 8, 2);
+    addRotNum(tailBox, 'Skid Drop [m]', 'skidDrop', 0.05, 0.15, 2.5, 2);
+    this.panelContainer.appendChild(tailBox);
   }
 
   renderFlyLeftPanel(state) {
@@ -1875,8 +2044,8 @@ export class PanelsRenderer {
       );
     };
 
-    addPerfNum('MTOW [kg]', 'MTOW [lb]', 'mtowKg', KG_TO_LB, 500, 500, 150000, 0);
-    addPerfNum('Fuel weight [kg]', 'Fuel weight [lb]', 'fuelWeightKg', KG_TO_LB, 200, 0, 80000, 0);
+    addPerfNum('MTOW [kg]', 'MTOW [lb]', 'mtowKg', KG_TO_LB, 100, 50, 150000, 0);
+    addPerfNum('Fuel weight [kg]', 'Fuel weight [lb]', 'fuelWeightKg', KG_TO_LB, 100, 0, 80000, 0);
 
     unitBox.appendChild(
       createSelect({
@@ -1884,7 +2053,8 @@ export class PanelsRenderer {
         options: [
           { value: 'turbofan', label: 'Turbofan' },
           { value: 'turbojet', label: 'Turbojet' },
-          { value: 'piston-prop', label: 'Piston-Prop' },
+          { value: 'piston-prop', label: 'Piston-Prop / Turboshaft' },
+          { value: 'glider', label: 'Unpowered Glider' },
         ],
         value: perf.engineType,
         wideLabel: true,
@@ -1899,9 +2069,9 @@ export class PanelsRenderer {
     );
 
     if (perf.engineType === 'piston-prop') {
-      addPerfNum('SL Power [W]', 'SL Power [hp]', 'seaLevelPowerW', W_TO_HP, 50000, 50000, 20000000, 0);
-    } else {
-      addPerfNum('SL Thrust [N]', 'SL Thrust [lbf]', 'seaLevelThrustN', N_TO_LBF, 5000, 2000, 500000, 0);
+      addPerfNum('SL Power [W]', 'SL Power [hp]', 'seaLevelPowerW', W_TO_HP, 25000, 10000, 20000000, 0);
+    } else if (perf.engineType !== 'glider') {
+      addPerfNum('SL Thrust [N]', 'SL Thrust [lbf]', 'seaLevelThrustN', N_TO_LBF, 5000, 500, 500000, 0);
     }
 
     addPerfNum('Altitude [m]', 'Altitude [ft]', 'altitudeM', M_TO_FT, 500, 0, 20000, 0);
@@ -1971,6 +2141,9 @@ export class PanelsRenderer {
     const lPower = isImp ? 'hp' : 'kW';
 
     // Summary Results Table
+    const isGlider = state.performance.engineType === 'glider';
+    const isRotor = Boolean(perf.wingMetrics.isRotorcraft);
+    const engLabel = isGlider ? '0x Glider' : `${state.engines?.count ?? 1}x`;
     const table = document.createElement('table');
     table.className = 'fly-table';
     table.innerHTML = `
@@ -1986,36 +2159,36 @@ export class PanelsRenderer {
       </thead>
       <tbody>
         <tr>
-          <td>Wing Area S / Engines</td>
-          <td class="num">${(perf.wingMetrics.area * uArea).toFixed(2)} ${lArea} (${state.engines?.count || 1}x)</td>
-          <td>Stall Speed Vs (Clean)</td>
-          <td class="num">${(perf.vsClean * uSpeed).toFixed(1)} ${lSpeed}</td>
+          <td>${isRotor ? 'Rotor Eq. Area / Engines' : 'Wing Area S / Engines'}</td>
+          <td class="num">${(perf.wingMetrics.area * uArea).toFixed(2)} ${lArea} (${engLabel})</td>
+          <td>${isRotor ? 'Minimum Hover Speed' : 'Stall Speed Vs (Clean)'}</td>
+          <td class="num">${isRotor ? `0.0 ${lSpeed} (VTOL)` : `${(perf.vsClean * uSpeed).toFixed(1)} ${lSpeed}`}</td>
           <td>Take-off Ground Roll</td>
-          <td class="num">${(field.takeoffGroundRoll * uDist).toFixed(0)} ${lDist}</td>
+          <td class="num">${isRotor ? '0 (VTOL)' : isGlider ? 'Tow / Winch' : `${(field.takeoffGroundRoll * uDist).toFixed(0)} ${lDist}`}</td>
         </tr>
         <tr>
           <td>Aspect Ratio AR</td>
           <td class="num">${perf.wingMetrics.aspectRatio.toFixed(2)}</td>
-          <td>Max Level Speed Vmax</td>
+          <td>${isGlider ? 'Best L/D Glide Speed' : 'Max Level Speed Vmax'}</td>
           <td class="num">${(perf.maxSpeedAtAlt * uSpeed).toFixed(1)} ${lSpeed}</td>
           <td>Total Take-off Distance</td>
-          <td class="num">${(field.takeoffTotal15m * uDist).toFixed(0)} ${lDist}</td>
+          <td class="num">${isRotor ? '0 (VTOL)' : isGlider ? 'Tow / Winch' : `${(field.takeoffTotal15m * uDist).toFixed(0)} ${lDist}`}</td>
         </tr>
         <tr>
           <td>Air Density rho</td>
           <td class="num">${perf.atmosphere.rho.toFixed(4)} kg/m³</td>
-          <td>Max Rate of Climb</td>
-          <td class="num">${(perf.maxRocAtAlt * uRoc).toFixed(1)} ${lRoc}</td>
+          <td>${isGlider ? 'Min Sink Rate' : 'Max Rate of Climb'}</td>
+          <td class="num">${(perf.maxRocAtAlt * uRoc).toFixed(2)} ${lRoc}</td>
           <td>Landing Ground Roll</td>
-          <td class="num">${(field.landingGroundRoll * uDist).toFixed(0)} ${lDist}</td>
+          <td class="num">${isRotor ? '0 (VTOL)' : `${(field.landingGroundRoll * uDist).toFixed(0)} ${lDist}`}</td>
         </tr>
         <tr>
           <td>Service / Abs. Ceiling</td>
-          <td class="num">${(perf.serviceCeiling * uDist).toFixed(0)} / ${(perf.absoluteCeiling * uDist).toFixed(0)} ${lDist}</td>
+          <td class="num">${isGlider ? 'Unpowered' : `${(perf.serviceCeiling * uDist).toFixed(0)} / ${(perf.absoluteCeiling * uDist).toFixed(0)} ${lDist}`}</td>
           <td>Lift-Off / Approach Speed</td>
-          <td class="num">${(field.vLof * uSpeed).toFixed(1)} / ${(field.vApproach * uSpeed).toFixed(1)} ${lSpeed}</td>
+          <td class="num">${isRotor ? 'VTOL' : `${(field.vLof * uSpeed).toFixed(1)} / ${(field.vApproach * uSpeed).toFixed(1)} ${lSpeed}`}</td>
           <td>Total Landing Distance</td>
-          <td class="num">${(field.landingTotal15m * uDist).toFixed(0)} ${lDist}</td>
+          <td class="num">${isRotor ? '0 (VTOL)' : `${(field.landingTotal15m * uDist).toFixed(0)} ${lDist}`}</td>
         </tr>
       </tbody>
     `;

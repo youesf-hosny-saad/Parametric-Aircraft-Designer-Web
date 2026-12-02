@@ -55,7 +55,9 @@ export function buildCockpitGeometryData(cockpit, fuselage) {
   const cFirst = cockpitXs.length > 0 ? Math.min(...cockpitXs) : fMin + 0.35 * (fMax - fMin);
 
   const len = clamp(cockpit.length || 4.3, 0.5, Math.max(1, fuselage.length * 0.85));
-  const xStart = clamp(cFirst - 0.85 * len, fMin + 0.5, fMax - len - 0.2);
+  const defaultStart = cFirst - 0.85 * len;
+  const rawStart = Number.isFinite(Number(cockpit.x)) ? Number(cockpit.x) : defaultStart;
+  const xStart = clamp(rawStart, fMin + 0.18, fMax - len - 0.15);
   const xEnd = xStart + len;
 
   const sampleAtX = createFuselageSampler(sections);

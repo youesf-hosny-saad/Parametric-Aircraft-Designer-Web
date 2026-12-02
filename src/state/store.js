@@ -16,6 +16,7 @@ export function deepClone(value) {
  */
 export class AircraftStore {
   constructor(initialConfig = createDefaultConfig()) {
+    this.defaultPresetConfig = deepClone(initialConfig);
     this.state = deepClone(initialConfig);
     this.undoStack = [];
     this.listeners = new Set();
@@ -71,8 +72,17 @@ export class AircraftStore {
 
   reset() {
     this.pushUndo();
-    this.state = createDefaultConfig();
-    this.statusMessage = 'Configuration reset to default';
+    const activePreset = this.state?.ui?.presetId || 'baseline';
+    this.state = activePreset === 'baseline' ? createDefaultConfig() : deepClone(this.defaultPresetConfig || createDefaultConfig());
+    this.statusMessage = 'Configuration reset to model default';
+    this.emit({ dirty: ['all'], status: this.statusMessage });
+  }
+
+  loadPreset(config, name) {
+    this.pushUndo();
+    this.defaultPresetConfig = deepClone(config);
+    this.state = deepClone(config);
+    this.statusMessage = `Loaded model: ${name}`;
     this.emit({ dirty: ['all'], status: this.statusMessage });
   }
 

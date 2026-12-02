@@ -156,7 +156,7 @@ export class AircraftViewport {
    * @param {object} state
    */
   updateBoundsFromState(state) {
-    const L = Math.max(6, state.fuselage.length || 18);
+    const L = Math.max(2, state.fuselage.length || 18);
     const htTipX = state.horizontalTail.on
       ? state.horizontalTail.x +
         state.horizontalTail.span * 0.5 * Math.tan((state.horizontalTail.sweep * Math.PI) / 180) +
@@ -170,11 +170,11 @@ export class AircraftViewport {
 
     let engMaxX = L;
     let engMaxY = 0;
-    let engMinZ = -1.5;
-    let engMaxZ = 2.5;
-    if (state.engines?.on) {
+    let engMinZ = -1.2;
+    let engMaxZ = 2.0;
+    if (state.engines?.on && Number(state.engines.count) > 0) {
       const e = state.engines;
-      const r = (e.diameter || 0.9) * 0.5;
+      const r = Math.max((e.diameter || 0.9) * 0.5, e.hasPropeller ? (e.propDiameter || 1.6) * 0.5 : 0);
       const aft = (e.x || 15.6) + (e.length || 2.6) + (e.nozzleLength || 0.55);
       const centerAft = (e.centerX || e.x || 15.6) + (e.length || 2.6) + (e.nozzleLength || 0.55);
       engMaxX = Math.max(aft, e.count === 3 ? centerAft : 0);
@@ -185,34 +185,52 @@ export class AircraftViewport {
           ? (e.yOffset || 0) + r
           : Math.abs(e.yOffset || 0) + r;
       engMaxY = latMax;
-      engMinZ = Math.min(-1.5, (e.z || 0) - r - 0.3);
-      engMaxZ = Math.max(2.5, (e.z || 0) + r + 0.4, e.count === 3 ? (e.centerZ || 0) + r + 0.4 : 2.5);
+      engMinZ = Math.min(-1.2, (e.z || 0) - r - 0.3);
+      engMaxZ = Math.max(2.0, (e.z || 0) + r + 0.4, e.count === 3 ? (e.centerZ || 0) + r + 0.4 : 2.0);
     }
 
-    const maxX = Math.max(L, htTipX, vtTipX, engMaxX);
+    let rotorMaxX = 0;
+    let rotorMaxY = 0;
+    let rotorMinZ = -1.2;
+    let rotorMaxZ = 2.0;
+    if (state.rotor?.on) {
+      const rot = state.rotor;
+      const mainR = (rot.mainRotorDiameter || 3.4) * 0.5;
+      rotorMaxX = Math.max((rot.mastX || 1) + mainR, (rot.tailRotorX || 3) + (rot.tailRotorDiameter || 0.6) * 0.5);
+      rotorMaxY = mainR;
+      rotorMaxZ = (rot.mastZ || 0.5) + (rot.mastHeight || 0.35) + 0.5;
+      rotorMinZ = rot.skidsOn !== false ? -((rot.skidDrop || 0.42) + 0.65) : -1.0;
+    }
+
+    const maxX = Math.max(L, htTipX, vtTipX, engMaxX, rotorMaxX);
 
     const halfSpan = Math.max(
-      4,
-      state.wing.on ? state.wing.span * 0.5 : 3,
-      state.horizontalTail.on ? state.horizontalTail.span * 0.5 : 2,
-      engMaxY
+      1.5,
+      state.wing.on ? state.wing.span * 0.5 : 1.0,
+      state.horizontalTail.on ? state.horizontalTail.span * 0.5 : 0.8,
+      engMaxY,
+      rotorMaxY
     );
-    const yLim = Math.ceil(halfSpan / 2) * 2;
+    const yLim = halfSpan <= 3 ? Math.ceil(halfSpan) : Math.ceil(halfSpan / 2) * 2;
     const vtTop = state.verticalTail.on
-      ? state.verticalTail.z + state.verticalTail.height + 0.5
-      : 2.5;
-    const zMax = Math.max(2.5, Math.ceil(Math.max(vtTop, engMaxZ)));
-    const zMin = Math.min(-1.5, Math.floor(engMinZ * 2) / 2);
+      ? state.verticalTail.z + Math.max(0.5, state.verticalTail.height) + 0.5
+      : 2.0;
+    const zMax = Math.max(2.0, Math.ceil(Math.max(vtTop, engMaxZ, rotorMaxZ)));
+    const zMin = Math.min(-1.0, Math.floor(Math.min(engMinZ, rotorMinZ) * 2) / 2);
+
+    const xMax = maxX <= 8 ? Math.ceil(maxX) : Math.ceil(maxX / 2) * 2;
+    const spanMax = Math.max(xMax, yLim * 2, 4);
+    this.controls.minDistance = Math.max(1.2, Math.min(4, spanMax * 0.14));
 
     this.axesBounds = {
       xMin: 0,
-      xMax: Math.ceil(maxX / 2) * 2,
+      xMax,
       yMin: -yLim,
       yMax: yLim,
       zMin,
       zMax,
     };
-    this.target.set(this.axesBounds.xMax * 0.5, 0, 0.2);
+    this.target.set(this.axesBounds.xMax * 0.5, 0, (zMin + zMax) * 0.15);
     this.rebuildAxesBox();
     this.requestRender();
   }
@@ -273,7 +291,7 @@ export class AircraftViewport {
 
     const spanL = this.axesBounds.xMax - this.axesBounds.xMin;
     const spanW = this.axesBounds.yMax - this.axesBounds.yMin;
-    const maxDim = Math.max(spanL, spanW, 14);
+    const maxDim = Math.max(spanL, spanW, 4);
 
     if (viewName === '3D') {
       this.activeCamera = this.perspCamera;
@@ -284,12 +302,13 @@ export class AircraftViewport {
       this.controls.object = this.orthoCamera;
       this.orthoFrustum = maxDim * 1.14;
       this.updateOrthoFrustum(aspect);
+      const orthoDist = Math.max(25, maxDim * 2.5);
       if (viewName === 'SIDE') {
-        this.setCameraAzEl(0, 0, 40);
+        this.setCameraAzEl(0, 0, orthoDist);
       } else if (viewName === 'TOP') {
-        this.setCameraAzEl(0, 90, 40);
+        this.setCameraAzEl(0, 90, orthoDist);
       } else if (viewName === 'FRONT') {
-        this.setCameraAzEl(-90, 0, 40);
+        this.setCameraAzEl(-90, 0, orthoDist);
       }
     }
     this.rebuildAxesBox();
@@ -342,12 +361,12 @@ export class AircraftViewport {
   zoomStep(factor) {
     if (this.activeCamera === this.perspCamera) {
       const offset = this.perspCamera.position.clone().sub(this.target);
-      const nextDist = THREE.MathUtils.clamp(offset.length() * factor, 4, 130);
+      const nextDist = THREE.MathUtils.clamp(offset.length() * factor, 1.5, 130);
       offset.setLength(nextDist);
       this.perspCamera.position.copy(this.target).add(offset);
       this.controls.update();
     } else {
-      this.orthoFrustum = THREE.MathUtils.clamp(this.orthoFrustum * factor, 3, 60);
+      this.orthoFrustum = THREE.MathUtils.clamp(this.orthoFrustum * factor, 1.5, 80);
       const w = Math.max(200, this.mountEl.clientWidth || 800);
       const h = Math.max(200, this.mountEl.clientHeight || 600);
       this.updateOrthoFrustum(w / h);
@@ -454,9 +473,9 @@ export class AircraftViewport {
     const gridVerts = [];
     const pushGrid = (a, b) => gridVerts.push(a[0], a[1], a[2], b[0], b[1], b[2]);
 
-    const xStep = xMax - xMin <= 24 ? 2 : 4;
-    const yStep = 2;
-    const zStep = 1;
+    const xStep = xMax - xMin <= 8 ? 1 : xMax - xMin <= 24 ? 2 : 4;
+    const yStep = yMax - yMin <= 6 ? 1 : yMax - yMin >= 22 ? 4 : 2;
+    const zStep = zMax - zMin >= 8 ? 2 : 1;
 
     for (let x = xMin; x <= xMax + 1e-4; x += xStep) {
       pushGrid([x, yMin, zMin], [x, yMax, zMin]);
@@ -614,6 +633,9 @@ export class AircraftViewport {
     for (let i = 0; i < this.labelAnchors.length; i++) {
       const anchor = this.labelAnchors[i];
       const el = children[i];
+      const expectedClass = anchor.isTitle ? 'axis-title-label' : 'axis-tick-label';
+      if (el.className !== expectedClass) el.className = expectedClass;
+      if (el.textContent !== anchor.text) el.textContent = anchor.text;
       this._projVec.copy(anchor.pos).project(this.activeCamera);
       if (this._projVec.z > 1) {
         el.style.display = 'none';

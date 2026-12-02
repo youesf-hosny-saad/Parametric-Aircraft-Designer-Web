@@ -1,11 +1,15 @@
-# Parametric Aircraft Designer Web - Version 3
+# Parametric Aircraft Designer Web - Version 4
 
-A 3D parametric fighter aircraft designer and preliminary flight-performance analysis desktop web application built with vanilla ES modules, Three.js, and Chart.js.
+A 3D parametric aircraft designer and preliminary flight-performance analysis desktop web application built with vanilla ES modules, Three.js, and Chart.js.
 
-## Version 3 Highlights
-- **Transparent 3D Viewport Floor & Translucent Walls**: The axes box floor renders virtually clear (`opacity = 0.04`, `depthWrite = false`) with reference grid lines so orbiting beneath the aircraft (`El < 0`) clearly reveals the entire aircraft belly, under-wing engines, and lower fuselage sections.
-- **Glass View & Variable Transparency (`0%–90%`)**: Toggle `GLASS VIEW` (clearcoat physical glass finish) or dial any surface transparency percentage via the slider and quick-preset buttons (`0%`, `25%`, `50%`, `75%`) in the **Aircraft Tools / Camera** bar to inspect internal fuselage section rings, wing root structure, fairings, and engine cores.
-- **Version 2 Features Preserved**: Default **12-section (`N = 12`)** fuselage lofting, **Engines** tab (`1–4` engines & placement presets), animated control surfaces, binary STL / JSON export, 60-step undo, and **Fly** flight-performance suite.
+## Version 4 Highlights
+- **10 Engineering-Accurate Aircraft Presets (`Initial Model`)**:
+  - **Fighter Jets**: F-16 Fighting Falcon (`L=15.06 m, b=9.96 m`), F-35 Lightning II (`L=15.67 m, b=10.67 m`), Su-57 Felon (`L=20.10 m, b=14.10 m`).
+  - **Bayraktar Series**: Bayraktar TB2 (`L=6.50 m, b=12.00 m`, inverted V-tail, ventral skeg, rear pusher prop), Bayraktar Akıncı (`L=12.20 m, b=20.00 m`, dolphin nose, gull wing, twin tractor turboprops), Bayraktar Kızılelma (`L=14.50 m, b=10.00 m`, canard-delta stealth jet).
+  - **UAV VTOL**: Schiebel Camcopter S-100 (`L=3.11 m, Rotor D=3.40 m`), MQ-8C Fire Scout (`L=10.60 m, Rotor D=10.67 m`, 4-blade rotor, landing skids).
+  - **Long-range Gliders (unpowered)**: Schleicher ASW 27 (`L=6.55 m, b=15.00 m`, T-tail), Schempp-Hirth Nimbus-4 (`L=7.83 m, b=26.50 m`, Open Class double-tapered T-tail sailplane).
+- **Rotor / VTOL & Propeller Geometry**: Dedicated `Rotor / VTOL` subtab (2–6 main blades, tail rotor, tubular landing skids) and tractor/pusher propeller blades on turboprop/piston-prop engines, plus `0 Engines (Unpowered Glider)` support.
+- **Versions 2 & 3 Preserved**: Default 12 fuselage sections (`N=12`), `1–4` engine count & placement presets, transparent 3D viewport floor, `GLASS VIEW`, and `0%–90%` variable transparency.
 
 ## Coordinate Convention & Units
 - **X**: Nose (`X = 0`) to tail (`+X` aft) [meters]

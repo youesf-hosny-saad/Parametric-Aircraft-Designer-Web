@@ -50,3 +50,27 @@ test('Take-off and landing distances are realistic and finite', () => {
   assert.ok(field.landingGroundRoll > 100 && field.landingGroundRoll < 3000);
   assert.ok(field.landingTotal15m > field.landingGroundRoll);
 });
+
+test('Version 4 presets evaluate cleanly without NaN across Fighter, Bayraktar Prop, VTOL, and Unpowered Glider', async () => {
+  const { createPresetConfig } = await import('../src/state/presets.js');
+  for (const id of ['f16', 'f35', 'su57', 'tb2', 'akinci', 'kizilelma', 's100', 'mq8c', 'asw27', 'nimbus4']) {
+    const cfg = createPresetConfig(id);
+    const res = analyzeFlightPerformance(cfg);
+    const field = computeTakeoffAndLanding(cfg);
+    assert.ok(Number.isFinite(res.maxSpeedAtAlt), `${id} maxSpeed finite`);
+    assert.ok(Number.isFinite(res.maxRocAtAlt), `${id} maxRoc finite`);
+    assert.ok(Number.isFinite(field.landingTotal15m), `${id} landing finite`);
+    if (id === 'asw27' || id === 'nimbus4') {
+      assert.equal(cfg.performance.engineType, 'glider');
+      assert.ok(res.maxRocAtAlt < 0, `${id} unpowered sink rate negative`);
+      assert.equal(field.takeoffGroundRoll, 0);
+    } else if (id === 's100' || id === 'mq8c') {
+      assert.equal(res.wingMetrics.isRotorcraft, true);
+      assert.equal(field.takeoffGroundRoll, 0);
+      assert.equal(res.vsClean, 0);
+    } else {
+      assert.ok(res.maxRocAtAlt > 0, `${id} positive climb`);
+      assert.ok(field.takeoffGroundRoll > 50);
+    }
+  }
+});

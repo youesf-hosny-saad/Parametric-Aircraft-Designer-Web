@@ -188,3 +188,53 @@ test('AircraftBuilder display appearance supports Glass mode and transparency pe
   assert.equal(checkedMat.depthWrite, true);
   assert.equal(checkedMat.clearcoat, 0);
 });
+
+test('Version 4 catalog provides all 10 famous aircraft presets with accurate dimensions and valid 3D meshes', async () => {
+  const { AIRCRAFT_PRESET_GROUPS, createPresetConfig } = await import('../src/state/presets.js');
+  const { AircraftBuilder } = await import('../src/geometry/aircraft.js');
+
+  const ids = AIRCRAFT_PRESET_GROUPS
+    .filter((g) => g.label !== 'Reference')
+    .flatMap((g) => g.items.map((i) => i.id));
+  assert.equal(ids.length, 10);
+
+  const expectedDims: Record<string, { length: number; span: number; rotorDia?: number }> = {
+    f16: { length: 15.06, span: 9.96 },
+    f35: { length: 15.67, span: 10.67 },
+    su57: { length: 20.10, span: 14.10 },
+    tb2: { length: 6.50, span: 12.00 },
+    akinci: { length: 12.20, span: 20.00 },
+    kizilelma: { length: 14.50, span: 10.00 },
+    s100: { length: 3.11, span: 0, rotorDia: 3.40 },
+    mq8c: { length: 10.60, span: 0, rotorDia: 10.67 },
+    asw27: { length: 6.55, span: 15.00 },
+    nimbus4: { length: 7.83, span: 26.50 },
+  };
+
+  const builder = new AircraftBuilder();
+  for (const id of ids) {
+    const cfg = createPresetConfig(id);
+    assert.equal(cfg.fuselage.nSections, 12);
+    assert.equal(cfg.fuselage.sections.length, 12);
+    assert.ok(Math.abs(cfg.fuselage.length - expectedDims[id].length) < 1e-6, `${id} length`);
+    builder.rebuild(cfg, ['all']);
+    const metrics = builder.computeOverlayMetrics(cfg);
+    assert.ok(Math.abs(metrics.length - expectedDims[id].length) < 1e-6);
+    assert.ok(Math.abs(metrics.wingSpan - expectedDims[id].span) < 1e-6);
+
+    if (expectedDims[id].rotorDia) {
+      assert.equal(cfg.rotor.on, true);
+      assert.ok(Math.abs(metrics.rotorDiameter - expectedDims[id].rotorDia!) < 1e-6);
+      assert.ok(builder.groups.rotor.visible);
+      assert.ok(builder.groups.rotor.children.length >= 6);
+    }
+    if (id === 'tb2' || id === 'akinci') {
+      assert.equal(cfg.engines.hasPropeller, true);
+      assert.ok(builder.groups.engines.children.length > 2);
+    }
+    if (id === 'asw27' || id === 'nimbus4') {
+      assert.equal(cfg.engines.count, 0);
+      assert.equal(builder.groups.engines.visible, false);
+    }
+  }
+});
