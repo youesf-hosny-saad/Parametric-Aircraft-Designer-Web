@@ -49,11 +49,14 @@ export function resolveAeroReference(state) {
       mac: d * 0.25,
       isRotorcraft: true,
       diskArea,
+      vtolMode: null,
     };
   }
+  const wingRes = computeWingPlanformMetrics(state.wing);
   return {
-    ...computeWingPlanformMetrics(state.wing),
+    ...wingRes,
     isRotorcraft: false,
+    vtolMode: state.vtol?.on ? state.vtol.mode || 'tiltrotor' : null,
   };
 }
 
@@ -87,10 +90,10 @@ export function computeStallSpeed(weightN, rho, areaS, clMax) {
 export function analyzeFlightPerformance(state) {
   const perf = state.performance;
   const wingMetrics = resolveAeroReference(state);
-  const S = Math.max(1, wingMetrics.area);
+  const S = Math.max(0.15, wingMetrics.area);
   const AR = Math.max(1, wingMetrics.aspectRatio);
   const K = computeK(perf.oswaldE, AR);
-  const W = Math.max(50, perf.mtowKg) * ISA_G0;
+  const W = Math.max(1, perf.mtowKg) * ISA_G0;
 
   const atm = computeIsa(perf.altitudeM, perf.isaTempOffsetC);
   const vsClean = wingMetrics.isRotorcraft ? 0 : computeStallSpeed(W, atm.rho, S, perf.clMaxClean);
@@ -99,11 +102,11 @@ export function analyzeFlightPerformance(state) {
 
   // Speed sweep at design altitude
   const isGlider = perf.engineType === 'glider';
-  const vStart = wingMetrics.isRotorcraft ? 12 : Math.max(12, vsClean * 0.85);
+  const vStart = wingMetrics.isRotorcraft ? 12 : Math.max(6, vsClean * 0.85);
   const vEnd = wingMetrics.isRotorcraft
     ? 110
     : isGlider || perf.engineType === 'piston-prop'
-    ? Math.max(vStart + 70, 120)
+    ? Math.max(vStart + 30, W < 200 ? 55 : 140)
     : Math.max(vStart + 120, 420);
   const nPts = 80;
 
@@ -197,10 +200,12 @@ function evaluateAltitudeSlice(W, S, perf, K, atm, vsH, isRotorcraft = false) {
   let rocMax = -Infinity;
   let vMin = null;
   let vMax = null;
-  const vSweepMin = isRotorcraft ? 10 : Math.max(15, vsH * 0.9);
+  const vSweepMin = isRotorcraft ? 10 : Math.max(6, vsH * 0.9);
   const vSweepMax = isRotorcraft || perf.engineType === 'piston-prop' ? 180 : 550;
-  const steps = 110;
+  const steps = 140;
 
+  let prevV = null;
+  let prevDiff = null;
   for (let i = 0; i <= steps; i++) {
     const V = vSweepMin + ((vSweepMax - vSweepMin) * i) / steps;
     const q = 0.5 * atm.rho * V * V;
@@ -208,13 +213,26 @@ function evaluateAltitudeSlice(W, S, perf, K, atm, vsH, isRotorcraft = false) {
     const cd = perf.cd0 + K * cl * cl;
     const tr = q * S * cd;
     const ta = computeThrustAvailable(perf, atm.sigma, V);
-    const roc = ((ta - tr) * V) / W;
+    const diff = ta - tr;
+    const roc = (diff * V) / W;
 
     if (roc > rocMax) rocMax = roc;
-    if (V >= vsH && ta >= tr) {
-      if (vMin === null) vMin = V;
+    if (V >= vsH && diff >= 0) {
+      if (vMin === null) {
+        if (prevV !== null && prevDiff !== null && prevDiff < 0 && prevV >= vsH) {
+          const frac = -prevDiff / Math.max(1e-9, diff - prevDiff);
+          vMin = prevV + frac * (V - prevV);
+        } else {
+          vMin = V;
+        }
+      }
       vMax = V;
+    } else if (vMax !== null && prevV !== null && prevDiff !== null && prevDiff >= 0 && diff < 0) {
+      const frac = prevDiff / Math.max(1e-9, prevDiff - diff);
+      vMax = prevV + frac * (V - prevV);
     }
+    prevV = V;
+    prevDiff = diff;
   }
 
   return {

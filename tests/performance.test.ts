@@ -74,3 +74,25 @@ test('Version 4 presets evaluate cleanly without NaN across Fighter, Bayraktar P
     }
   }
 });
+
+test('Version 5 VTOL ↔ Fixed-Wing presets evaluate cleanly including F-35B STOVL and 4.5–6.2 kg drones', async () => {
+  const { createPresetConfig } = await import('../src/state/presets.js');
+  for (const id of ['v22', 'f35b', 'v280', 'aw609', 'xv15', 'cl84', 'xc142', 'wingtra', 'trinity', 'deltaquad']) {
+    const cfg = createPresetConfig(id);
+    const res = analyzeFlightPerformance(cfg);
+    const field = computeTakeoffAndLanding(cfg);
+    assert.ok(Number.isFinite(res.maxSpeedAtAlt) && res.maxSpeedAtAlt > 0, `${id} maxSpeed > 0`);
+    assert.ok(Number.isFinite(res.maxRocAtAlt) && res.maxRocAtAlt > 0, `${id} maxRoc > 0`);
+    assert.ok(Number.isFinite(field.takeoffGroundRoll), `${id} takeoff finite`);
+    assert.ok(Number.isFinite(field.landingGroundRoll), `${id} landing finite`);
+    if (id === 'f35b') {
+      assert.equal(res.wingMetrics.vtolMode, 'stovl');
+      assert.ok(field.takeoffGroundRoll > 50 && field.takeoffGroundRoll < 300, `F-35B STOVL roll=${field.takeoffGroundRoll}`);
+      assert.equal(field.landingGroundRoll, 0);
+    } else {
+      assert.equal(field.takeoffGroundRoll, 0, `${id} VTOL takeoff=0`);
+      assert.equal(field.landingGroundRoll, 0, `${id} VTOL landing=0`);
+    }
+  }
+});
+

@@ -1,15 +1,24 @@
-# Parametric Aircraft Designer Web - Version 4
+# Parametric Aircraft Designer Web - Version 5
 
 A 3D parametric aircraft designer and preliminary flight-performance analysis desktop web application built with vanilla ES modules, Three.js, and Chart.js.
 
-## Version 4 Highlights
-- **10 Engineering-Accurate Aircraft Presets (`Initial Model`)**:
-  - **Fighter Jets**: F-16 Fighting Falcon (`L=15.06 m, b=9.96 m`), F-35 Lightning II (`L=15.67 m, b=10.67 m`), Su-57 Felon (`L=20.10 m, b=14.10 m`).
-  - **Bayraktar Series**: Bayraktar TB2 (`L=6.50 m, b=12.00 m`, inverted V-tail, ventral skeg, rear pusher prop), Bayraktar Akıncı (`L=12.20 m, b=20.00 m`, dolphin nose, gull wing, twin tractor turboprops), Bayraktar Kızılelma (`L=14.50 m, b=10.00 m`, canard-delta stealth jet).
-  - **UAV VTOL**: Schiebel Camcopter S-100 (`L=3.11 m, Rotor D=3.40 m`), MQ-8C Fire Scout (`L=10.60 m, Rotor D=10.67 m`, 4-blade rotor, landing skids).
-  - **Long-range Gliders (unpowered)**: Schleicher ASW 27 (`L=6.55 m, b=15.00 m`, T-tail), Schempp-Hirth Nimbus-4 (`L=7.83 m, b=26.50 m`, Open Class double-tapered T-tail sailplane).
-- **Rotor / VTOL & Propeller Geometry**: Dedicated `Rotor / VTOL` subtab (2–6 main blades, tail rotor, tubular landing skids) and tractor/pusher propeller blades on turboprop/piston-prop engines, plus `0 Engines (Unpowered Glider)` support.
-- **Versions 2 & 3 Preserved**: Default 12 fuselage sections (`N=12`), `1–4` engine count & placement presets, transparent 3D viewport floor, `GLASS VIEW`, and `0%–90%` variable transparency.
+## Version 5 Highlights (VTOL ↔ Fixed-Wing Transition)
+- **10 New VTOL ↔ Fixed-Wing Transition Aircraft (`Initial Model`, 20 presets total)**:
+  - **Large / Military VTOL ↔ Fixed-Wing**:
+    - **Bell Boeing V-22 Osprey** (`L=17.48 m, b=14.00 m, Rotor D=11.61 m`, twin wingtip tilting nacelles, H-tail, side sponsons).
+    - **Lockheed Martin F-35B Lightning II** (`L=15.60 m, b=10.67 m`, STOVL dorsal Lift-Fan bay with hinged upper door, ventral duct, wing roll posts, 3-Bearing Swivel Nozzle).
+    - **Bell V-280 Valor** (`L=15.40 m, b=15.20 m, Rotor D=10.67 m`, fixed rear nacelles with tilting forward proprotor gearboxes and upward V-tail).
+    - **Leonardo AW609** (`L=13.40 m, b=11.70 m, Rotor D=7.92 m`, pressurized civil tiltrotor with T-tail).
+    - **Bell XV-15** (`L=12.83 m, b=9.80 m, Rotor D=7.62 m`, forward-swept wing `-6.5°`, H-tail, experimental tiltrotor).
+  - **Medium / Experimental Tilt-Wing**:
+    - **Canadair CL-84 Dynavert** (`L=16.34 m, b=10.16 m`, twin 4.27 m 4-blade props tilting with wing + horizontal tail pitch-control rotor).
+    - **LTV XC-142** (`L=17.71 m, b=20.57 m`, four interconnected 4.72 m turboprops tilting with high wing + tail pitch rotor).
+  - **Small Hybrid VTOL Fixed-Wing Drones**:
+    - **WingtraOne** (`L=0.72 m, b=1.25 m`, tailsitter flying wing + twin 0.42 m tractor rotors pitching `0°→90°` nose-up).
+    - **Quantum Systems Trinity F90+** (`L=1.22 m, b=2.39 m`, T-tail tri-tiltrotor with twin wing tilting rotors + rear tilting rotor).
+    - **DeltaQuad Pro / Baby Shark VTOL** (`L=1.38 m, b=2.35 m`, QuadPlane `4+1` with twin carbon lift booms, 4 vertical lift rotors, rear cruise pusher prop, and inverted V-tail).
+- **Live Transition Articulation (`0° Cruise ↔ 90° Hover`)**: Quick toolbar controls (`CRUISE 0°`, `0°–95°` slider, `HOVER 90°`, `ANIMATE VTOL`) plus full parametric editing in `Rotor / VTOL`.
+- **Versions 1–4 Preserved**: All 10 V4 presets (`F-16`, `F-35`, `Su-57`, `TB2`, `Akıncı`, `Kızılelma`, `S-100`, `MQ-8C`, `ASW 27`, `Nimbus-4`), 12 fuselage sections (`N=12`), `0–4` engines, transparent floor, `GLASS VIEW`, and `0%–90%` transparency.
 
 ## Coordinate Convention & Units
 - **X**: Nose (`X = 0`) to tail (`+X` aft) [meters]

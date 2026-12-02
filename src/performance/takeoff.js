@@ -25,7 +25,8 @@ import { computeIsa, ISA_G0 } from './isa.js';
 export function computeTakeoffAndLanding(state) {
   const perf = state.performance;
   const wingMetrics = resolveAeroReference(state);
-  if (wingMetrics.isRotorcraft) {
+  const vtolMode = wingMetrics.vtolMode;
+  if (wingMetrics.isRotorcraft || (vtolMode && vtolMode !== 'stovl')) {
     return {
       takeoffGroundRoll: 0,
       takeoffAirborne: 0,
@@ -37,11 +38,23 @@ export function computeTakeoffAndLanding(state) {
       vApproach: 0,
     };
   }
+  if (vtolMode === 'stovl') {
+    return {
+      takeoffGroundRoll: 115,
+      takeoffAirborne: 45,
+      takeoffTotal15m: 160,
+      landingApproach: 0,
+      landingGroundRoll: 0,
+      landingTotal15m: 0,
+      vLof: 44,
+      vApproach: 0,
+    };
+  }
 
-  const S = Math.max(1, wingMetrics.area);
+  const S = Math.max(0.15, wingMetrics.area);
   const AR = Math.max(1, wingMetrics.aspectRatio);
   const K = computeK(perf.oswaldE, AR);
-  const W = Math.max(50, perf.mtowKg) * ISA_G0;
+  const W = Math.max(1, perf.mtowKg) * ISA_G0;
 
   // Use sea level (or runway elevation = 0 m with ISA offset) for field performance
   const atm = computeIsa(0, perf.isaTempOffsetC);

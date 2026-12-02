@@ -14,6 +14,7 @@ import { buildInletGeometryData } from './inlet.js';
 import { DEG_TO_RAD } from './math.js';
 import { buildHorizontalSurfaceMeshes, buildVerticalTailMeshes } from './planform.js';
 import { buildRotorGeometryData } from './rotor.js';
+import { buildVtolGeometryData } from './vtol.js';
 
 function createBufferGeometry(meshData) {
   const geo = new THREE.BufferGeometry();
@@ -82,6 +83,7 @@ export class AircraftBuilder {
       inlet: new THREE.Group(),
       engines: new THREE.Group(),
       rotor: new THREE.Group(),
+      vtol: new THREE.Group(),
     };
 
     for (const [key, grp] of Object.entries(this.groups)) {
@@ -95,6 +97,7 @@ export class AircraftBuilder {
       horizontalTail: null,
       verticalTail: null,
       rotor: null,
+      vtol: null,
     };
 
     // Animated hinge pivots: { flap: [{group, axis, sign}], ... }
@@ -105,6 +108,7 @@ export class AircraftBuilder {
       elevator: [],
       rudder: [],
     };
+    this.vtolPivots = [];
   }
 
   /**
@@ -141,6 +145,9 @@ export class AircraftBuilder {
     }
     if (all || dirty.includes('rotor') || dirty.includes('fuselage')) {
       this.rebuildRotor(state);
+    }
+    if (all || dirty.includes('vtol') || dirty.includes('wing') || dirty.includes('fuselage')) {
+      this.rebuildVtol(state);
     }
 
     this.applyControlDeflections(state);
@@ -493,8 +500,74 @@ export class AircraftBuilder {
     if (skids.length === 0) skidMat.dispose();
   }
 
+  rebuildVtol(state) {
+    const grp = this.groups.vtol;
+    disposeGroupContents(grp);
+    this.vtolPivots = [];
+    const vt = state.vtol;
+    if (!vt || !vt.on) {
+      grp.visible = false;
+      this.componentBounds.vtol = null;
+      return;
+    }
+    grp.visible = true;
+
+    const { staticBodies, staticBlades, staticDarks, pivots, bounds } = buildVtolGeometryData(vt, state);
+    this.componentBounds.vtol = bounds;
+
+    const bodyColor = state.fuselage?.color || '#7c848c';
+    const bodyMat = makeSurfaceMaterial(bodyColor, { roughness: 0.34, metalness: 0.34 });
+    const bladeMat = makeSurfaceMaterial(vt.color || '#2c3138', { roughness: 0.42, metalness: 0.25 });
+    const darkMat = makeSurfaceMaterial('#1c1f24', { roughness: 0.85, metalness: 0.10 });
+
+    staticBodies.forEach((b, idx) => {
+      const m = new THREE.Mesh(createBufferGeometry(b), idx === 0 ? bodyMat : bodyMat.clone());
+      m.castShadow = true;
+      grp.add(m);
+    });
+    staticBlades.forEach((b, idx) => {
+      const m = new THREE.Mesh(createBufferGeometry(b), idx === 0 ? bladeMat : bladeMat.clone());
+      m.castShadow = true;
+      grp.add(m);
+    });
+    staticDarks.forEach((b, idx) => {
+      const m = new THREE.Mesh(createBufferGeometry(b), idx === 0 ? darkMat : darkMat.clone());
+      grp.add(m);
+    });
+
+    for (const p of pivots) {
+      const pivotGroup = new THREE.Group();
+      pivotGroup.position.set(...p.pivotOrigin);
+      p.bodies.forEach((b) => {
+        const m = new THREE.Mesh(createBufferGeometry(b), bodyMat.clone());
+        m.castShadow = true;
+        pivotGroup.add(m);
+      });
+      p.blades.forEach((b) => {
+        const m = new THREE.Mesh(createBufferGeometry(b), bladeMat.clone());
+        m.castShadow = true;
+        pivotGroup.add(m);
+      });
+      p.darks.forEach((b) => {
+        const m = new THREE.Mesh(createBufferGeometry(b), darkMat.clone());
+        pivotGroup.add(m);
+      });
+      grp.add(pivotGroup);
+      this.vtolPivots.push({
+        group: pivotGroup,
+        axis: new THREE.Vector3(...p.axis),
+        sign: p.sign ?? 1,
+        scale: p.scale ?? 1,
+      });
+    }
+
+    if (staticBodies.length === 0 && pivots.length === 0) bodyMat.dispose();
+    if (staticBlades.length === 0 && pivots.length === 0) bladeMat.dispose();
+    if (staticDarks.length === 0 && pivots.length === 0) darkMat.dispose();
+  }
+
   /**
-   * Apply current deflection angles [deg] to all active control surface hinge pivots.
+   * Apply current deflection angles [deg] to all active control surface & VTOL transition pivots.
    * @param {object} state
    */
   applyControlDeflections(state) {
@@ -514,6 +587,48 @@ export class AircraftBuilder {
     const rudDeg = state.verticalTail.rudder?.deflection || 0;
     for (const p of this.hingePivots.rudder) {
       p.group.quaternion.setFromAxisAngle(p.axis, rudDeg * p.sign * DEG_TO_RAD);
+    }
+
+    const vt = state.vtol;
+    const tDeg = vt?.on ? Math.max(0, Math.min(100, Number(vt.transitionDeg) || 0)) : 0;
+    for (const p of this.vtolPivots) {
+      p.group.quaternion.setFromAxisAngle(p.axis, tDeg * p.sign * p.scale * DEG_TO_RAD);
+    }
+
+    const setPivotY = (group, px, pz, rad) => {
+      if (Math.abs(rad) < 1e-6) {
+        group.rotation.set(0, 0, 0);
+        group.position.set(0, 0, 0);
+        return;
+      }
+      const c = Math.cos(rad);
+      const s = Math.sin(rad);
+      group.rotation.set(0, rad, 0);
+      group.position.set(px - (px * c + pz * s), 0, pz - (-px * s + pz * c));
+    };
+
+    if (vt?.on && vt.mode === 'tiltwing') {
+      const px = vt.wingPivotX ?? 6.0;
+      const pz = vt.wingPivotZ ?? 0.9;
+      const rad = tDeg * DEG_TO_RAD;
+      setPivotY(this.groups.wing, px, pz, rad);
+      setPivotY(this.groups.wingFairing, px, pz, rad);
+      setPivotY(this.groups.engines, px, pz, rad);
+      this.root.rotation.set(0, 0, 0);
+      this.root.position.set(0, 0, 0);
+    } else if (vt?.on && vt.mode === 'tailsitter') {
+      setPivotY(this.groups.wing, 0, 0, 0);
+      setPivotY(this.groups.wingFairing, 0, 0, 0);
+      setPivotY(this.groups.engines, 0, 0, 0);
+      const px = vt.wingPivotX ?? (state.fuselage.length || 0.72) * 0.55;
+      const pz = vt.wingPivotZ ?? 0;
+      setPivotY(this.root, px, pz, tDeg * DEG_TO_RAD);
+    } else {
+      setPivotY(this.groups.wing, 0, 0, 0);
+      setPivotY(this.groups.wingFairing, 0, 0, 0);
+      setPivotY(this.groups.engines, 0, 0, 0);
+      this.root.rotation.set(0, 0, 0);
+      this.root.position.set(0, 0, 0);
     }
   }
 
@@ -577,11 +692,19 @@ export class AircraftBuilder {
   computeOverlayMetrics(state) {
     const L = state.fuselage.on ? Number(state.fuselage.length) || 0 : 0;
     const span = state.wing.on ? Number(state.wing.span) || 0 : 0;
-    const rotorDiameter = state.rotor?.on ? Number(state.rotor.mainRotorDiameter) || 0 : 0;
+    const vtolDia =
+      state.vtol?.on && state.vtol.mode !== 'stovl' && state.vtol.mode !== 'tiltwing'
+        ? Number(state.vtol.proprotorDiameter) || 0
+        : state.vtol?.on && state.vtol.mode === 'tiltwing' && state.engines?.hasPropeller
+        ? Number(state.engines.propDiameter) || 0
+        : 0;
+    const rotorDiameter = state.rotor?.on
+      ? Number(state.rotor.mainRotorDiameter) || 0
+      : vtolDia;
 
     let minY = Infinity;
     let maxY = -Infinity;
-    for (const key of ['fuselage', 'horizontalTail', 'verticalTail', 'rotor']) {
+    for (const key of ['fuselage', 'horizontalTail', 'verticalTail', 'rotor', 'vtol']) {
       const b = this.componentBounds[key];
       if (!b) continue;
       if (b.minY < minY) minY = b.minY;

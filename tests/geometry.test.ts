@@ -189,14 +189,14 @@ test('AircraftBuilder display appearance supports Glass mode and transparency pe
   assert.equal(checkedMat.clearcoat, 0);
 });
 
-test('Version 4 catalog provides all 10 famous aircraft presets with accurate dimensions and valid 3D meshes', async () => {
+test('Version 4 & 5 catalog provides all 20 famous aircraft presets with accurate dimensions and valid 3D meshes', async () => {
   const { AIRCRAFT_PRESET_GROUPS, createPresetConfig } = await import('../src/state/presets.js');
   const { AircraftBuilder } = await import('../src/geometry/aircraft.js');
 
   const ids = AIRCRAFT_PRESET_GROUPS
     .filter((g) => g.label !== 'Reference')
     .flatMap((g) => g.items.map((i) => i.id));
-  assert.equal(ids.length, 10);
+  assert.equal(ids.length, 20);
 
   const expectedDims: Record<string, { length: number; span: number; rotorDia?: number }> = {
     f16: { length: 15.06, span: 9.96 },
@@ -209,6 +209,16 @@ test('Version 4 catalog provides all 10 famous aircraft presets with accurate di
     mq8c: { length: 10.60, span: 0, rotorDia: 10.67 },
     asw27: { length: 6.55, span: 15.00 },
     nimbus4: { length: 7.83, span: 26.50 },
+    v22: { length: 17.48, span: 14.00, rotorDia: 11.61 },
+    f35b: { length: 15.60, span: 10.67 },
+    v280: { length: 15.40, span: 15.20, rotorDia: 10.67 },
+    aw609: { length: 13.40, span: 11.70, rotorDia: 7.92 },
+    xv15: { length: 12.83, span: 9.80, rotorDia: 7.62 },
+    cl84: { length: 16.34, span: 10.16, rotorDia: 4.27 },
+    xc142: { length: 17.71, span: 20.57, rotorDia: 4.72 },
+    wingtra: { length: 0.72, span: 1.25, rotorDia: 0.42 },
+    trinity: { length: 1.22, span: 2.39, rotorDia: 0.36 },
+    deltaquad: { length: 1.38, span: 2.35, rotorDia: 0.44 },
   };
 
   const builder = new AircraftBuilder();
@@ -219,14 +229,26 @@ test('Version 4 catalog provides all 10 famous aircraft presets with accurate di
     assert.ok(Math.abs(cfg.fuselage.length - expectedDims[id].length) < 1e-6, `${id} length`);
     builder.rebuild(cfg, ['all']);
     const metrics = builder.computeOverlayMetrics(cfg);
-    assert.ok(Math.abs(metrics.length - expectedDims[id].length) < 1e-6);
-    assert.ok(Math.abs(metrics.wingSpan - expectedDims[id].span) < 1e-6);
+    assert.ok(Math.abs(metrics.length - expectedDims[id].length) < 1e-6, `${id} metric length`);
+    assert.ok(Math.abs(metrics.wingSpan - expectedDims[id].span) < 1e-6, `${id} metric span`);
 
     if (expectedDims[id].rotorDia) {
-      assert.equal(cfg.rotor.on, true);
-      assert.ok(Math.abs(metrics.rotorDiameter - expectedDims[id].rotorDia!) < 1e-6);
-      assert.ok(builder.groups.rotor.visible);
-      assert.ok(builder.groups.rotor.children.length >= 6);
+      if (cfg.rotor.on) {
+        assert.ok(Math.abs(metrics.rotorDiameter - expectedDims[id].rotorDia!) < 1e-6);
+        assert.ok(builder.groups.rotor.visible);
+        assert.ok(builder.groups.rotor.children.length >= 6);
+      } else {
+        assert.equal(cfg.vtol.on, true);
+        assert.ok(Math.abs(metrics.rotorDiameter - expectedDims[id].rotorDia!) < 1e-6, `${id} vtol rotorDia`);
+        assert.ok(builder.groups.vtol.visible);
+        assert.ok(builder.groups.vtol.children.length >= 1);
+      }
+    }
+    if (id === 'f35b') {
+      assert.equal(cfg.vtol.on, true);
+      assert.equal(cfg.vtol.mode, 'stovl');
+      assert.ok(builder.groups.vtol.visible);
+      assert.ok(builder.vtolPivots.length >= 2);
     }
     if (id === 'tb2' || id === 'akinci') {
       assert.equal(cfg.engines.hasPropeller, true);
@@ -238,3 +260,40 @@ test('Version 4 catalog provides all 10 famous aircraft presets with accurate di
     }
   }
 });
+
+test('Version 5 VTOL transition articulates pivots cleanly between 0° Cruise and 90° Hover', async () => {
+  const { createPresetConfig } = await import('../src/state/presets.js');
+  const { AircraftBuilder } = await import('../src/geometry/aircraft.js');
+
+  const builder = new AircraftBuilder();
+
+  // Tiltrotor (V-22)
+  const v22 = createPresetConfig('v22');
+  builder.rebuild(v22, ['all']);
+  assert.ok(builder.vtolPivots.length >= 2);
+  v22.vtol.transitionDeg = 0;
+  builder.applyControlDeflections(v22);
+  assert.ok(Math.abs(builder.vtolPivots[0].group.quaternion.y) < 1e-6);
+  v22.vtol.transitionDeg = 90;
+  builder.applyControlDeflections(v22);
+  assert.ok(Math.abs(builder.vtolPivots[0].group.quaternion.y) > 0.65);
+
+  // Tilt-wing (XC-142 pivots wing + engines together)
+  const xc142 = createPresetConfig('xc142');
+  builder.rebuild(xc142, ['all']);
+  xc142.vtol.transitionDeg = 55;
+  builder.applyControlDeflections(xc142);
+  assert.ok(Math.abs(builder.groups.wing.rotation.y - (55 * Math.PI) / 180) < 1e-5);
+  assert.ok(Math.abs(builder.groups.engines.rotation.y - (55 * Math.PI) / 180) < 1e-5);
+
+  // Tailsitter (WingtraOne pitches entire aircraft root 90 deg nose-up)
+  const wingtra = createPresetConfig('wingtra');
+  builder.rebuild(wingtra, ['all']);
+  wingtra.vtol.transitionDeg = 90;
+  builder.applyControlDeflections(wingtra);
+  assert.ok(Math.abs(builder.root.rotation.y - Math.PI / 2) < 1e-5);
+  wingtra.vtol.transitionDeg = 0;
+  builder.applyControlDeflections(wingtra);
+  assert.ok(Math.abs(builder.root.rotation.y) < 1e-6);
+});
+

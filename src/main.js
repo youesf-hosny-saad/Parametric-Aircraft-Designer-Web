@@ -38,7 +38,7 @@ function createApp() {
   titlebar.className = 'app-titlebar';
   const title = document.createElement('div');
   title.className = 'app-title';
-  title.textContent = 'PARAMETRIC AIRCRAFT DESIGNER WEB - VERSION 4';
+  title.textContent = 'PARAMETRIC AIRCRAFT DESIGNER WEB - VERSION 5';
 
   const titleControls = document.createElement('div');
   titleControls.className = 'app-titlebar-controls';
@@ -59,12 +59,12 @@ function createApp() {
     }
     presetSelect.appendChild(og);
   }
-  presetSelect.value = 'f16';
+  presetSelect.value = 'v22';
   presetLabel.appendChild(presetSelect);
 
   const subtitle = document.createElement('div');
   subtitle.className = 'app-subtitle';
-  subtitle.textContent = 'V4 • 10 Engineering Presets, Glass View & Transparent Floor';
+  subtitle.textContent = 'V5 • 20 Engineering Presets, VTOL Transition & Tilt-Rotor/Wing/STOVL';
   titleControls.append(presetLabel, subtitle);
   titlebar.append(title, titleControls);
   shell.appendChild(titlebar);
@@ -258,11 +258,45 @@ function createApp() {
     presetBtns.set(pct, b);
   }
 
+  const vtolWrap = document.createElement('div');
+  vtolWrap.className = 'tools-vtol-wrap hidden';
+
+  const vtolLabel = document.createElement('label');
+  vtolLabel.className = 'tools-disp-label';
+  vtolLabel.textContent = 'VTOL Transition';
+
+  const btnCruiseVtol = makeToolBtn('CRUISE 0°');
+  btnCruiseVtol.setAttribute('aria-label', 'Set VTOL transition to Cruise 0 degrees');
+
+  const transitionSlider = document.createElement('input');
+  transitionSlider.type = 'range';
+  transitionSlider.className = 'tools-vtol-slider';
+  transitionSlider.min = '0';
+  transitionSlider.max = '95';
+  transitionSlider.step = '1';
+  transitionSlider.value = '90';
+  transitionSlider.setAttribute('aria-label', 'VTOL transition angle in degrees');
+  vtolLabel.appendChild(transitionSlider);
+
+  const vtolVal = document.createElement('span');
+  vtolVal.className = 'tools-vtol-val';
+  vtolVal.setAttribute('data-testid', 'vtol-transition-value');
+  vtolVal.textContent = '90°';
+
+  const btnHoverVtol = makeToolBtn('HOVER 90°');
+  btnHoverVtol.setAttribute('aria-label', 'Set VTOL transition to Hover 90 degrees');
+
+  const btnAnimVtol = makeToolBtn('ANIMATE VTOL');
+  btnAnimVtol.setAttribute('aria-pressed', 'false');
+
+  vtolWrap.append(btnCruiseVtol, vtolLabel, vtolVal, btnHoverVtol, btnAnimVtol);
+
   displayRow.append(
     btnGlass,
     transpLabel,
     transpVal,
-    ...Array.from(presetBtns.values())
+    ...Array.from(presetBtns.values()),
+    vtolWrap
   );
 
   toolsBox.append(toolsTitle, toolsRow, displayRow);
@@ -279,8 +313,8 @@ function createApp() {
   shell.appendChild(workspace);
   rootEl.appendChild(shell);
 
-  // Instantiate Core Subsystems (Version 4 opens on F-16 Fighting Falcon)
-  const store = new AircraftStore(createPresetConfig('f16'));
+  // Instantiate Core Subsystems (Version 5 opens on Bell Boeing V-22 Osprey tiltrotor)
+  const store = new AircraftStore(createPresetConfig('v22'));
   const statusBar = new StatusBar(azElSpan, statusSpan);
   const aircraftBuilder = new AircraftBuilder();
   const viewport = new AircraftViewport(canvasMount, axisLabelsLayer, aircraftBuilder.root, {
@@ -310,6 +344,20 @@ function createApp() {
     if (state.ui?.presetId && presetSelect.value !== state.ui.presetId) {
       presetSelect.value = state.ui.presetId;
     }
+
+    const vt = state.vtol;
+    const vtolVisible = Boolean(vt?.on);
+    vtolWrap.classList.toggle('hidden', !vtolVisible);
+    if (vtolVisible) {
+      const deg = Math.max(0, Math.min(95, Math.round(Number(vt.transitionDeg) || 0)));
+      transitionSlider.value = String(deg);
+      vtolVal.textContent = `${deg}°`;
+      btnCruiseVtol.classList.toggle('is-active', deg <= 5);
+      btnHoverVtol.classList.toggle('is-active', deg >= 85);
+      btnAnimVtol.classList.toggle('is-active', Boolean(vt.animating));
+      btnAnimVtol.setAttribute('aria-pressed', vt.animating ? 'true' : 'false');
+      btnAnimVtol.textContent = vt.animating ? 'STOP VTOL' : 'ANIMATE VTOL';
+    }
   };
 
   const updateOverlayStats = (state) => {
@@ -325,13 +373,14 @@ function createApp() {
     overlayStats.innerHTML = lines.join('<br>');
   };
 
-  // Control-surface sinusoidal animation callback
+  // Control-surface & VTOL transition sinusoidal animation callback
   const ensureAnimationLoop = () => {
     const s = store.getState();
     const anyAnim =
       Object.values(s.wing.controlSurfaces).some((c) => c.animating) ||
       s.horizontalTail.elevator.animating ||
-      s.verticalTail.rudder.animating;
+      s.verticalTail.rudder.animating ||
+      Boolean(s.vtol?.on && s.vtol?.animating);
     if (!anyAnim) return;
 
     viewport.addAnimationLoop((_dt, nowSec) => {
@@ -360,6 +409,15 @@ function createApp() {
       const rud = cur.verticalTail.rudder;
       if (rud.animating && rud.on) {
         rud.deflection = (rud.maxDeflection || 20) * wave;
+        active = true;
+      }
+
+      if (cur.vtol?.on && cur.vtol?.animating) {
+        const deg = 45 + 45 * Math.sin(nowSec * 1.35);
+        cur.vtol.transitionDeg = deg;
+        const rDeg = Math.round(deg);
+        transitionSlider.value = String(rDeg);
+        vtolVal.textContent = `${rDeg}°`;
         active = true;
       }
 
@@ -409,7 +467,9 @@ function createApp() {
     const flush = () => {
       const dirtyList = Array.from(pendingDirty);
       pendingDirty.clear();
-      const geoDirty = dirtyList.filter((d) => d !== 'performance' && d !== 'ui' && d !== 'display');
+      const geoDirty = dirtyList.filter(
+        (d) => d !== 'performance' && d !== 'ui' && d !== 'display' && d !== 'vtol-pose'
+      );
       if (geoDirty.length > 0) {
         aircraftBuilder.rebuild(state, geoDirty);
         viewport.updateBoundsFromState(state);
@@ -420,13 +480,18 @@ function createApp() {
         aircraftBuilder.applyDisplayAppearance(state);
         viewport.requestRender();
       }
-      if (!dirtyList.every((d) => d === 'display')) {
+      if (!dirtyList.every((d) => d === 'display' || d === 'vtol-pose')) {
         panels.render();
       }
     };
 
-    // Immediate for tab/UI/display switches; lightweight micro-debounce for rapid field edits
-    if (meta.dirty?.includes('ui') || meta.dirty?.includes('all') || meta.dirty?.includes('display')) {
+    // Immediate for tab/UI/display/vtol-pose switches; lightweight micro-debounce for rapid field edits
+    if (
+      meta.dirty?.includes('ui') ||
+      meta.dirty?.includes('all') ||
+      meta.dirty?.includes('display') ||
+      meta.dirty?.includes('vtol-pose')
+    ) {
       clearTimeout(rebuildTimer);
       flush();
     } else {
@@ -629,6 +694,52 @@ function createApp() {
       );
     });
   }
+
+  // VTOL Quick Transition Handlers
+  const setVtolAngle = (deg, recordUndo = true) => {
+    store.update(
+      (d) => {
+        if (!d.vtol) d.vtol = createPresetConfig('v22').vtol;
+        d.vtol.on = true;
+        d.vtol.animating = false;
+        d.vtol.transitionDeg = deg;
+      },
+      {
+        dirty: ['vtol-pose'],
+        recordUndo,
+        status: `VTOL transition = ${deg}° (${deg >= 75 ? 'Hover' : deg <= 15 ? 'Cruise' : 'Conversion'})`,
+      }
+    );
+  };
+
+  btnCruiseVtol.addEventListener('click', () => setVtolAngle(0, true));
+  btnHoverVtol.addEventListener('click', () => setVtolAngle(90, true));
+
+  transitionSlider.addEventListener('input', () => {
+    setVtolAngle(Number(transitionSlider.value), false);
+  });
+
+  transitionSlider.addEventListener('change', () => {
+    setVtolAngle(Number(transitionSlider.value), true);
+  });
+
+  btnAnimVtol.addEventListener('click', () => {
+    const cur = store.getState();
+    const next = !Boolean(cur.vtol?.animating);
+    store.update(
+      (d) => {
+        if (!d.vtol) d.vtol = createPresetConfig('v22').vtol;
+        d.vtol.on = true;
+        d.vtol.animating = next;
+      },
+      {
+        dirty: ['vtol-pose'],
+        recordUndo: false,
+        status: next ? 'Animating VTOL Cruise ↔ Hover transition' : 'VTOL transition stopped',
+      }
+    );
+    ensureAnimationLoop();
+  });
 
   // Initial Build & Paint
   const initState = store.getState();

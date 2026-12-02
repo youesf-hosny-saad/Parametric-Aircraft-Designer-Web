@@ -1901,8 +1901,201 @@ export class PanelsRenderer {
   }
 
   renderRotorTab(state) {
+    const vt = state.vtol || createDefaultConfig().vtol;
+    const vtolBox = createGroupBox('VTOL ↔ Fixed-Wing Transition System');
+    const vHdr = document.createElement('div');
+    vHdr.className = 'field-row';
+    vHdr.style.justifyContent = 'space-between';
+    vHdr.appendChild(
+      createCheckbox({
+        label: 'VTOL TRANSITION ON',
+        checked: Boolean(vt.on),
+        onChange: (val) =>
+          this.store.update(
+            (d) => {
+              if (!d.vtol) d.vtol = createDefaultConfig().vtol;
+              d.vtol.on = val;
+            },
+            { dirty: ['vtol'], status: `VTOL transition system ${val ? 'ON' : 'OFF'}` }
+          ),
+      })
+    );
+    vHdr.appendChild(
+      createColorButton({
+        label: 'COLOR',
+        color: vt.color || '#32373e',
+        onChange: (hex) =>
+          this.store.update(
+            (d) => {
+              if (!d.vtol) d.vtol = createDefaultConfig().vtol;
+              d.vtol.color = hex;
+            },
+            { dirty: ['vtol'], status: `VTOL rotor color set to ${hex}` }
+          ),
+      })
+    );
+    vtolBox.appendChild(vHdr);
+
+    vtolBox.appendChild(
+      createSelect({
+        label: 'VTOL Mode',
+        options: [
+          { value: 'tiltrotor', label: 'Tiltrotor (V-22 / V-280 / AW609 / XV-15)' },
+          { value: 'stovl', label: 'STOVL Lift-Fan + Swivel (F-35B)' },
+          { value: 'tiltwing', label: 'Tilt-Wing (CL-84 / XC-142)' },
+          { value: 'tailsitter', label: 'Tailsitter (WingtraOne)' },
+          { value: 'tritilt', label: 'Tri-Tiltrotor (Trinity F90+)' },
+          { value: 'quadplane', label: 'QuadPlane 4+1 (DeltaQuad / Baby Shark)' },
+        ],
+        value: vt.mode || 'tiltrotor',
+        wideLabel: true,
+        onChange: (val) =>
+          this.store.update(
+            (d) => {
+              if (!d.vtol) d.vtol = createDefaultConfig().vtol;
+              d.vtol.mode = val;
+            },
+            { dirty: ['vtol', 'wing', 'engines'], status: `VTOL architecture set to ${val}` }
+          ),
+      })
+    );
+
+    vtolBox.appendChild(
+      createNumberStepper({
+        label: 'Transition [deg]',
+        value: Number(vt.transitionDeg) || 0,
+        step: 5,
+        min: 0,
+        max: 95,
+        decimals: 0,
+        wideLabel: true,
+        onChange: (val) =>
+          this.store.update(
+            (d) => {
+              if (!d.vtol) d.vtol = createDefaultConfig().vtol;
+              d.vtol.transitionDeg = val;
+              d.vtol.animating = false;
+            },
+            { dirty: ['ui'], status: `VTOL transition = ${val.toFixed(0)} deg (${val >= 75 ? 'Hover' : val <= 15 ? 'Cruise' : 'Convert'})` }
+          ),
+      })
+    );
+
+    const vActs = document.createElement('div');
+    vActs.className = 'cs-actions';
+    for (const [lbl, deg] of [
+      ['CRUISE 0°', 0],
+      ['45°', 45],
+      ['HOVER 90°', 90],
+    ]) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = lbl;
+      if (Math.round(vt.transitionDeg || 0) === deg) b.classList.add('is-active');
+      b.addEventListener('click', () => {
+        this.store.update(
+          (d) => {
+            if (!d.vtol) d.vtol = createDefaultConfig().vtol;
+            d.vtol.on = true;
+            d.vtol.animating = false;
+            d.vtol.transitionDeg = deg;
+          },
+          { dirty: ['vtol'], status: `VTOL transition = ${deg} deg` }
+        );
+      });
+      vActs.appendChild(b);
+    }
+
+    const btnAnimV = document.createElement('button');
+    btnAnimV.type = 'button';
+    btnAnimV.textContent = vt.animating ? 'STOP' : 'ANIMATE';
+    if (vt.animating) btnAnimV.classList.add('is-active');
+    btnAnimV.addEventListener('click', () => {
+      const next = !vt.animating;
+      this.store.update(
+        (d) => {
+          if (!d.vtol) d.vtol = createDefaultConfig().vtol;
+          d.vtol.on = true;
+          d.vtol.animating = next;
+        },
+        { dirty: ['vtol'], recordUndo: false, status: next ? 'Animating VTOL Cruise ↔ Hover transition' : 'VTOL transition stopped' }
+      );
+      if (this.callbacks.onControlSurfaceAnimateChange) {
+        this.callbacks.onControlSurfaceAnimateChange();
+      }
+    });
+    vActs.appendChild(btnAnimV);
+    vtolBox.appendChild(vActs);
+
+    const addVtolNum = (box, label, key, step, min, max, dec = 2) => {
+      box.appendChild(
+        createNumberStepper({
+          label,
+          value: vt[key] ?? 0,
+          step,
+          min,
+          max,
+          decimals: dec,
+          wideLabel: true,
+          onChange: (val) =>
+            this.store.update(
+              (d) => {
+                if (!d.vtol) d.vtol = createDefaultConfig().vtol;
+                d.vtol[key] = val;
+              },
+              { dirty: ['vtol'], status: `VTOL ${label} = ${val}` }
+            ),
+        })
+      );
+    };
+
+    const mode = vt.mode || 'tiltrotor';
+    if (mode === 'tiltrotor' || mode === 'tritilt' || mode === 'tailsitter') {
+      addVtolNum(vtolBox, 'Proprotor Dia [m]', 'proprotorDiameter', 0.1, 0.15, 16, 2);
+      addVtolNum(vtolBox, 'Blade Count', 'bladeCount', 1, 2, 6, 0);
+      addVtolNum(vtolBox, 'Blade Chord [m]', 'bladeChord', 0.02, 0.015, 1.2, 3);
+      addVtolNum(vtolBox, 'Nacelle X [m]', 'nacelleX', 0.1, -1, 20, 2);
+      addVtolNum(vtolBox, 'Nacelle Y [m]', 'nacelleY', 0.1, 0.05, 14, 2);
+      addVtolNum(vtolBox, 'Nacelle Z [m]', 'nacelleZ', 0.05, -2, 5, 2);
+      if (mode === 'tiltrotor') {
+        vtolBox.appendChild(
+          createCheckbox({
+            label: 'TILT FULL NACELLE BODY',
+            checked: vt.tiltNacelleBody !== false,
+            onChange: (val) =>
+              this.store.update(
+                (d) => {
+                  d.vtol.tiltNacelleBody = val;
+                },
+                { dirty: ['vtol'], status: `Full nacelle tilt ${val ? 'ON' : 'OFF (Fixed Engine)'}` }
+              ),
+          })
+        );
+      }
+      if (mode === 'tritilt') {
+        addVtolNum(vtolBox, 'Rear Rotor X [m]', 'rearRotorX', 0.05, 0.2, 20, 2);
+        addVtolNum(vtolBox, 'Rear Rotor Dia [m]', 'rearRotorDiameter', 0.05, 0.15, 6, 2);
+      }
+    } else if (mode === 'stovl') {
+      addVtolNum(vtolBox, 'Lift Fan X [m]', 'liftFanX', 0.1, 1, 15, 2);
+      addVtolNum(vtolBox, 'Lift Fan Dia [m]', 'liftFanDiameter', 0.05, 0.5, 3, 2);
+      addVtolNum(vtolBox, 'Swivel Nozzle X [m]', 'swivelNozzleX', 0.1, 5, 20, 2);
+      addVtolNum(vtolBox, 'Swivel Nozzle Dia [m]', 'swivelNozzleDiameter', 0.05, 0.4, 2.5, 2);
+    } else if (mode === 'tiltwing') {
+      addVtolNum(vtolBox, 'Wing Pivot X [m]', 'wingPivotX', 0.1, 1, 16, 2);
+      addVtolNum(vtolBox, 'Wing Pivot Z [m]', 'wingPivotZ', 0.05, -1, 4, 2);
+      addVtolNum(vtolBox, 'Tail Rotor X [m]', 'rearRotorX', 0.2, 5, 25, 2);
+      addVtolNum(vtolBox, 'Tail Rotor Dia [m]', 'rearRotorDiameter', 0.1, 0.5, 5, 2);
+    } else if (mode === 'quadplane') {
+      addVtolNum(vtolBox, 'Lift Rotor Dia [m]', 'proprotorDiameter', 0.05, 0.15, 4, 2);
+      addVtolNum(vtolBox, 'Boom Y [m]', 'boomY', 0.05, 0.1, 5, 2);
+      addVtolNum(vtolBox, 'Front Rotor X [m]', 'boomFrontX', 0.05, 0, 10, 2);
+      addVtolNum(vtolBox, 'Rear Rotor X [m]', 'boomRearX', 0.05, 0.2, 15, 2);
+    }
+    this.panelContainer.appendChild(vtolBox);
+
     const rot = state.rotor || createDefaultConfig().rotor;
-    const mainBox = createGroupBox('VTOL Rotorcraft & Landing Skids');
+    const mainBox = createGroupBox('Helicopter Rotorcraft & Landing Skids');
     const hdr = document.createElement('div');
     hdr.className = 'field-row';
     hdr.style.justifyContent = 'space-between';
@@ -2044,8 +2237,8 @@ export class PanelsRenderer {
       );
     };
 
-    addPerfNum('MTOW [kg]', 'MTOW [lb]', 'mtowKg', KG_TO_LB, 100, 50, 150000, 0);
-    addPerfNum('Fuel weight [kg]', 'Fuel weight [lb]', 'fuelWeightKg', KG_TO_LB, 100, 0, 80000, 0);
+    addPerfNum('MTOW [kg]', 'MTOW [lb]', 'mtowKg', KG_TO_LB, 100, 1, 150000, 1);
+    addPerfNum('Fuel weight [kg]', 'Fuel weight [lb]', 'fuelWeightKg', KG_TO_LB, 50, 0, 80000, 1);
 
     unitBox.appendChild(
       createSelect({
@@ -2053,7 +2246,7 @@ export class PanelsRenderer {
         options: [
           { value: 'turbofan', label: 'Turbofan' },
           { value: 'turbojet', label: 'Turbojet' },
-          { value: 'piston-prop', label: 'Piston-Prop / Turboshaft' },
+          { value: 'piston-prop', label: 'Piston-Prop / Turboshaft / Electric' },
           { value: 'glider', label: 'Unpowered Glider' },
         ],
         value: perf.engineType,
@@ -2069,9 +2262,9 @@ export class PanelsRenderer {
     );
 
     if (perf.engineType === 'piston-prop') {
-      addPerfNum('SL Power [W]', 'SL Power [hp]', 'seaLevelPowerW', W_TO_HP, 25000, 10000, 20000000, 0);
+      addPerfNum('SL Power [W]', 'SL Power [hp]', 'seaLevelPowerW', W_TO_HP, 1000, 100, 20000000, 0);
     } else if (perf.engineType !== 'glider') {
-      addPerfNum('SL Thrust [N]', 'SL Thrust [lbf]', 'seaLevelThrustN', N_TO_LBF, 5000, 500, 500000, 0);
+      addPerfNum('SL Thrust [N]', 'SL Thrust [lbf]', 'seaLevelThrustN', N_TO_LBF, 5000, 50, 500000, 0);
     }
 
     addPerfNum('Altitude [m]', 'Altitude [ft]', 'altitudeM', M_TO_FT, 500, 0, 20000, 0);
@@ -2143,6 +2336,9 @@ export class PanelsRenderer {
     // Summary Results Table
     const isGlider = state.performance.engineType === 'glider';
     const isRotor = Boolean(perf.wingMetrics.isRotorcraft);
+    const vtolMode = perf.wingMetrics.vtolMode;
+    const isVtolHybrid = Boolean(vtolMode && vtolMode !== 'stovl');
+    const isStovl = vtolMode === 'stovl';
     const engLabel = isGlider ? '0x Glider' : `${state.engines?.count ?? 1}x`;
     const table = document.createElement('table');
     table.className = 'fly-table';
@@ -2161,10 +2357,10 @@ export class PanelsRenderer {
         <tr>
           <td>${isRotor ? 'Rotor Eq. Area / Engines' : 'Wing Area S / Engines'}</td>
           <td class="num">${(perf.wingMetrics.area * uArea).toFixed(2)} ${lArea} (${engLabel})</td>
-          <td>${isRotor ? 'Minimum Hover Speed' : 'Stall Speed Vs (Clean)'}</td>
+          <td>${isRotor ? 'Minimum Hover Speed' : 'Stall Speed Vs (Clean Cruise)'}</td>
           <td class="num">${isRotor ? `0.0 ${lSpeed} (VTOL)` : `${(perf.vsClean * uSpeed).toFixed(1)} ${lSpeed}`}</td>
           <td>Take-off Ground Roll</td>
-          <td class="num">${isRotor ? '0 (VTOL)' : isGlider ? 'Tow / Winch' : `${(field.takeoffGroundRoll * uDist).toFixed(0)} ${lDist}`}</td>
+          <td class="num">${isRotor || isVtolHybrid ? '0 (VTOL)' : isStovl ? `${(field.takeoffGroundRoll * uDist).toFixed(0)} ${lDist} (STOVL)` : isGlider ? 'Tow / Winch' : `${(field.takeoffGroundRoll * uDist).toFixed(0)} ${lDist}`}</td>
         </tr>
         <tr>
           <td>Aspect Ratio AR</td>
@@ -2172,7 +2368,7 @@ export class PanelsRenderer {
           <td>${isGlider ? 'Best L/D Glide Speed' : 'Max Level Speed Vmax'}</td>
           <td class="num">${(perf.maxSpeedAtAlt * uSpeed).toFixed(1)} ${lSpeed}</td>
           <td>Total Take-off Distance</td>
-          <td class="num">${isRotor ? '0 (VTOL)' : isGlider ? 'Tow / Winch' : `${(field.takeoffTotal15m * uDist).toFixed(0)} ${lDist}`}</td>
+          <td class="num">${isRotor || isVtolHybrid ? '0 (VTOL)' : isGlider ? 'Tow / Winch' : `${(field.takeoffTotal15m * uDist).toFixed(0)} ${lDist}`}</td>
         </tr>
         <tr>
           <td>Air Density rho</td>
@@ -2180,15 +2376,15 @@ export class PanelsRenderer {
           <td>${isGlider ? 'Min Sink Rate' : 'Max Rate of Climb'}</td>
           <td class="num">${(perf.maxRocAtAlt * uRoc).toFixed(2)} ${lRoc}</td>
           <td>Landing Ground Roll</td>
-          <td class="num">${isRotor ? '0 (VTOL)' : `${(field.landingGroundRoll * uDist).toFixed(0)} ${lDist}`}</td>
+          <td class="num">${isRotor || isVtolHybrid || isStovl ? '0 (VTOL)' : `${(field.landingGroundRoll * uDist).toFixed(0)} ${lDist}`}</td>
         </tr>
         <tr>
           <td>Service / Abs. Ceiling</td>
           <td class="num">${isGlider ? 'Unpowered' : `${(perf.serviceCeiling * uDist).toFixed(0)} / ${(perf.absoluteCeiling * uDist).toFixed(0)} ${lDist}`}</td>
-          <td>Lift-Off / Approach Speed</td>
-          <td class="num">${isRotor ? 'VTOL' : `${(field.vLof * uSpeed).toFixed(1)} / ${(field.vApproach * uSpeed).toFixed(1)} ${lSpeed}`}</td>
+          <td>${vtolMode ? 'VTOL Transition / Cruise Stall' : 'Lift-Off / Approach Speed'}</td>
+          <td class="num">${isRotor || isVtolHybrid ? `0 (VTOL) / ${(perf.vsClean * uSpeed).toFixed(1)} ${lSpeed}` : isStovl ? `STOVL / Vertical` : `${(field.vLof * uSpeed).toFixed(1)} / ${(field.vApproach * uSpeed).toFixed(1)} ${lSpeed}`}</td>
           <td>Total Landing Distance</td>
-          <td class="num">${isRotor ? '0 (VTOL)' : `${(field.landingTotal15m * uDist).toFixed(0)} ${lDist}`}</td>
+          <td class="num">${isRotor || isVtolHybrid || isStovl ? '0 (VTOL)' : `${(field.landingTotal15m * uDist).toFixed(0)} ${lDist}`}</td>
         </tr>
       </tbody>
     `;
