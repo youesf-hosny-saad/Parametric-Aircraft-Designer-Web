@@ -167,19 +167,42 @@ export class AircraftViewport {
         state.verticalTail.height * Math.tan((state.verticalTail.sweep * Math.PI) / 180) +
         state.verticalTail.chord * state.verticalTail.taper
       : L;
-    const maxX = Math.max(L, htTipX, vtTipX);
+
+    let engMaxX = L;
+    let engMaxY = 0;
+    let engMinZ = -1.5;
+    let engMaxZ = 2.5;
+    if (state.engines?.on) {
+      const e = state.engines;
+      const r = (e.diameter || 0.9) * 0.5;
+      const aft = (e.x || 15.6) + (e.length || 2.6) + (e.nozzleLength || 0.55);
+      const centerAft = (e.centerX || e.x || 15.6) + (e.length || 2.6) + (e.nozzleLength || 0.55);
+      engMaxX = Math.max(aft, e.count === 3 ? centerAft : 0);
+      const latMax =
+        e.count >= 4
+          ? (e.yOffset || 0) + (e.outerSpacing || 1.8) + r
+          : e.count >= 2
+          ? (e.yOffset || 0) + r
+          : Math.abs(e.yOffset || 0) + r;
+      engMaxY = latMax;
+      engMinZ = Math.min(-1.5, (e.z || 0) - r - 0.3);
+      engMaxZ = Math.max(2.5, (e.z || 0) + r + 0.4, e.count === 3 ? (e.centerZ || 0) + r + 0.4 : 2.5);
+    }
+
+    const maxX = Math.max(L, htTipX, vtTipX, engMaxX);
 
     const halfSpan = Math.max(
       4,
       state.wing.on ? state.wing.span * 0.5 : 3,
-      state.horizontalTail.on ? state.horizontalTail.span * 0.5 : 2
+      state.horizontalTail.on ? state.horizontalTail.span * 0.5 : 2,
+      engMaxY
     );
     const yLim = Math.ceil(halfSpan / 2) * 2;
     const vtTop = state.verticalTail.on
       ? state.verticalTail.z + state.verticalTail.height + 0.5
       : 2.5;
-    const zMax = Math.max(2.5, Math.ceil(vtTop));
-    const zMin = -1.5;
+    const zMax = Math.max(2.5, Math.ceil(Math.max(vtTop, engMaxZ)));
+    const zMin = Math.min(-1.5, Math.floor(engMinZ * 2) / 2);
 
     this.axesBounds = {
       xMin: 0,
@@ -259,7 +282,7 @@ export class AircraftViewport {
     } else {
       this.activeCamera = this.orthoCamera;
       this.controls.object = this.orthoCamera;
-      this.orthoFrustum = maxDim * 1.06;
+      this.orthoFrustum = maxDim * 1.14;
       this.updateOrthoFrustum(aspect);
       if (viewName === 'SIDE') {
         this.setCameraAzEl(0, 0, 40);
@@ -384,15 +407,28 @@ export class AircraftViewport {
     const xFront = xWall === xMax ? xMin : xMax;
     const yFront = yWall === yMax ? yMin : yMax;
 
-    // White wall/floor backing panes matching MATLAB axes interior
-    const paneMat = new THREE.MeshBasicMaterial({
+    // Transparent floor & translucent walls so the underside of the aircraft is never occluded
+    const floorMat = new THREE.MeshBasicMaterial({
       color: 0xffffff,
       side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.04,
+      depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: 2,
       polygonOffsetUnits: 2,
     });
-    const addQuad = (p0, p1, p2, p3) => {
+    const wallMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.28,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: 2,
+      polygonOffsetUnits: 2,
+    });
+    const addQuad = (p0, p1, p2, p3, mat, order) => {
       const g = new THREE.BufferGeometry();
       const verts = new Float32Array([
         p0[0], p0[1], p0[2],
@@ -403,14 +439,16 @@ export class AircraftViewport {
         p3[0], p3[1], p3[2],
       ]);
       g.setAttribute('position', new THREE.BufferAttribute(verts, 3));
-      this.axesGroup.add(new THREE.Mesh(g, paneMat));
+      const mesh = new THREE.Mesh(g, mat);
+      mesh.renderOrder = order;
+      this.axesGroup.add(mesh);
     };
-    // Floor (z = zMin)
-    addQuad([xMin, yMin, zMin], [xMax, yMin, zMin], [xMax, yMax, zMin], [xMin, yMax, zMin]);
+    // Floor (z = zMin) — transparent so looking from below reveals the aircraft belly
+    addQuad([xMin, yMin, zMin], [xMax, yMin, zMin], [xMax, yMax, zMin], [xMin, yMax, zMin], floorMat, -10);
     // Back X wall (x = xWall)
-    addQuad([xWall, yMin, zMin], [xWall, yMax, zMin], [xWall, yMax, zMax], [xWall, yMin, zMax]);
+    addQuad([xWall, yMin, zMin], [xWall, yMax, zMin], [xWall, yMax, zMax], [xWall, yMin, zMax], wallMat, -10);
     // Back Y wall (y = yWall)
-    addQuad([xMin, yWall, zMin], [xMax, yWall, zMin], [xMax, yWall, zMax], [xMin, yWall, zMax]);
+    addQuad([xMin, yWall, zMin], [xMax, yWall, zMin], [xMax, yWall, zMax], [xMin, yWall, zMax], wallMat, -10);
 
     // Grid lines
     const gridVerts = [];
@@ -435,8 +473,15 @@ export class AircraftViewport {
 
     const gridGeo = new THREE.BufferGeometry();
     gridGeo.setAttribute('position', new THREE.Float32BufferAttribute(gridVerts, 3));
-    const gridMat = new THREE.LineBasicMaterial({ color: 0xdddddd });
-    this.axesGroup.add(new THREE.LineSegments(gridGeo, gridMat));
+    const gridMat = new THREE.LineBasicMaterial({
+      color: 0xd0d0d0,
+      transparent: true,
+      opacity: 0.65,
+      depthWrite: false,
+    });
+    const gridLines = new THREE.LineSegments(gridGeo, gridMat);
+    gridLines.renderOrder = -9;
+    this.axesGroup.add(gridLines);
 
     // Bounding box dark outline (all 12 edges)
     const boxVerts = [];
@@ -461,7 +506,9 @@ export class AircraftViewport {
     const boxGeo = new THREE.BufferGeometry();
     boxGeo.setAttribute('position', new THREE.Float32BufferAttribute(boxVerts, 3));
     const boxMat = new THREE.LineBasicMaterial({ color: 0x444444 });
-    this.axesGroup.add(new THREE.LineSegments(boxGeo, boxMat));
+    const boxLines = new THREE.LineSegments(boxGeo, boxMat);
+    boxLines.renderOrder = -8;
+    this.axesGroup.add(boxLines);
 
     // Tick anchors & Axis title anchors on front-facing edges
     const yTickSide = yFront;
@@ -473,48 +520,76 @@ export class AircraftViewport {
     const showY = this.activeView !== 'SIDE';
     const showZ = this.activeView !== 'TOP';
 
+    const isOrthoSide = this.activeView === 'SIDE';
+    const isOrthoFront = this.activeView === 'FRONT';
+    const isOrthoTop = this.activeView === 'TOP';
+
     if (showX) {
       for (let x = xMin; x <= xMax + 1e-4; x += xStep) {
         this.labelAnchors.push({
-          pos: new THREE.Vector3(x, yTickSide + ySign * 0.65, zMin),
+          pos: isOrthoSide || isOrthoTop
+            ? new THREE.Vector3(x, yTickSide, zMin)
+            : new THREE.Vector3(x, yTickSide + ySign * 0.65, zMin),
           text: String(x),
           isTitle: false,
+          screenDx: 0,
+          screenDy: isOrthoSide || isOrthoTop ? 12 : 0,
         });
       }
       this.labelAnchors.push({
-        pos: new THREE.Vector3(0.5 * (xMin + xMax), yTickSide + ySign * 1.8, zMin),
+        pos: isOrthoSide || isOrthoTop
+          ? new THREE.Vector3(0.5 * (xMin + xMax), yTickSide, zMin)
+          : new THREE.Vector3(0.5 * (xMin + xMax), yTickSide + ySign * 1.8, zMin),
         text: 'X [m]',
         isTitle: true,
+        screenDx: 0,
+        screenDy: isOrthoSide || isOrthoTop ? 27 : 8,
       });
     }
 
     if (showY) {
       for (let y = yMin + yStep; y <= yMax - yStep + 1e-4; y += yStep) {
         this.labelAnchors.push({
-          pos: new THREE.Vector3(xTickSide + xSign * 0.65, y, zMin),
+          pos: isOrthoFront || isOrthoTop
+            ? new THREE.Vector3(xTickSide, y, zMin)
+            : new THREE.Vector3(xTickSide + xSign * 0.65, y, zMin),
           text: String(y),
           isTitle: false,
+          screenDx: isOrthoTop ? -14 : 0,
+          screenDy: isOrthoFront ? 12 : 0,
         });
       }
       this.labelAnchors.push({
-        pos: new THREE.Vector3(xTickSide + xSign * 1.8, 0.5 * (yMin + yMax), zMin),
+        pos: isOrthoFront || isOrthoTop
+          ? new THREE.Vector3(xTickSide, 0.5 * (yMin + yMax), zMin)
+          : new THREE.Vector3(xTickSide + xSign * 1.8, 0.5 * (yMin + yMax), zMin),
         text: 'Y [m]',
         isTitle: true,
+        screenDx: isOrthoTop ? -36 : 0,
+        screenDy: isOrthoFront ? 27 : 8,
       });
     }
 
     if (showZ) {
       for (let z = Math.ceil(zMin); z <= zMax + 1e-4; z += zStep) {
         this.labelAnchors.push({
-          pos: new THREE.Vector3(xTickSide + xSign * 0.4, yWall, z),
+          pos: isOrthoSide || isOrthoFront
+            ? new THREE.Vector3(xTickSide, yWall, z)
+            : new THREE.Vector3(xTickSide + xSign * 0.4, yWall, z),
           text: String(z),
           isTitle: false,
+          screenDx: isOrthoSide || isOrthoFront ? 12 : 0,
+          screenDy: 0,
         });
       }
       this.labelAnchors.push({
-        pos: new THREE.Vector3(xTickSide + xSign * 1.4, yWall, 0.5 * (zMin + zMax)),
+        pos: isOrthoSide || isOrthoFront
+          ? new THREE.Vector3(xTickSide, yWall, 0.5 * (zMin + zMax))
+          : new THREE.Vector3(xTickSide + xSign * 1.4, yWall, 0.5 * (zMin + zMax)),
         text: 'Z [m]',
         isTitle: true,
+        screenDx: isOrthoSide || isOrthoFront ? 32 : 12,
+        screenDy: 0,
       });
     }
 
@@ -544,8 +619,8 @@ export class AircraftViewport {
         el.style.display = 'none';
         continue;
       }
-      const sx = (this._projVec.x * 0.5 + 0.5) * w;
-      const sy = (-this._projVec.y * 0.5 + 0.5) * h;
+      const sx = (this._projVec.x * 0.5 + 0.5) * w + (anchor.screenDx || 0);
+      const sy = (-this._projVec.y * 0.5 + 0.5) * h + (anchor.screenDy || 0);
       el.style.display = 'block';
       el.style.left = `${sx.toFixed(1)}px`;
       el.style.top = `${sy.toFixed(1)}px`;

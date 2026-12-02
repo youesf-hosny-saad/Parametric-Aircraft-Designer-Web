@@ -21,6 +21,7 @@ const DESIGN_TABS = [
   'Vertical Tail',
   'Cockpit',
   'Air Inlet',
+  'Engines',
 ];
 
 function createApp() {
@@ -35,10 +36,10 @@ function createApp() {
   titlebar.className = 'app-titlebar';
   const title = document.createElement('div');
   title.className = 'app-title';
-  title.textContent = 'PARAMETRIC AIRCRAFT DESIGNER WEB';
+  title.textContent = 'PARAMETRIC AIRCRAFT DESIGNER WEB - VERSION 3';
   const subtitle = document.createElement('div');
   subtitle.className = 'app-subtitle';
-  subtitle.textContent = '3D Parametric Geometry & Preliminary Flight Performance';
+  subtitle.textContent = 'V3 • Transparent Floor, Glass View & Variable Transparency';
   titlebar.append(title, subtitle);
   shell.appendChild(titlebar);
 
@@ -196,7 +197,49 @@ function createApp() {
     btnStl,
     btnUndo
   );
-  toolsBox.append(toolsTitle, toolsRow);
+
+  // Row 2: Glass View & Transparency % controls
+  const displayRow = document.createElement('div');
+  displayRow.className = 'tools-display-row';
+
+  const btnGlass = makeToolBtn('GLASS VIEW');
+  btnGlass.setAttribute('aria-pressed', 'false');
+
+  const transpLabel = document.createElement('label');
+  transpLabel.className = 'tools-disp-label';
+  transpLabel.textContent = 'Transparency';
+
+  const transpSlider = document.createElement('input');
+  transpSlider.type = 'range';
+  transpSlider.className = 'tools-transp-slider';
+  transpSlider.min = '0';
+  transpSlider.max = '90';
+  transpSlider.step = '5';
+  transpSlider.value = '0';
+  transpSlider.setAttribute('aria-label', 'Aircraft transparency percentage');
+  transpLabel.appendChild(transpSlider);
+
+  const transpVal = document.createElement('span');
+  transpVal.className = 'tools-transp-val';
+  transpVal.setAttribute('data-testid', 'transparency-value');
+  transpVal.textContent = '0%';
+
+  const presetBtns = new Map();
+  for (const pct of [0, 25, 50, 75]) {
+    const b = makeToolBtn(`${pct}%`);
+    b.classList.add('tools-pct-btn');
+    b.setAttribute('aria-label', `Set transparency ${pct}%`);
+    presetBtns.set(pct, b);
+  }
+
+  displayRow.append(
+    btnGlass,
+    transpLabel,
+    transpVal,
+    ...Array.from(presetBtns.values())
+  );
+
+  toolsBox.append(toolsTitle, toolsRow, displayRow);
 
   // Hidden file input for LOAD CONFIG
   const fileInput = document.createElement('input');
@@ -226,6 +269,18 @@ function createApp() {
     btnViewSide.classList.toggle('is-active', viewport.activeView === 'SIDE');
     btnViewTop.classList.toggle('is-active', viewport.activeView === 'TOP');
     btnViewFront.classList.toggle('is-active', viewport.activeView === 'FRONT');
+  };
+
+  const syncDisplayControls = (state) => {
+    const disp = state.display || { glassMode: false, transparencyPct: 0 };
+    const pct = Math.max(0, Math.min(90, Math.round(Number(disp.transparencyPct) || 0)));
+    btnGlass.classList.toggle('is-active', Boolean(disp.glassMode));
+    btnGlass.setAttribute('aria-pressed', disp.glassMode ? 'true' : 'false');
+    transpSlider.value = String(pct);
+    transpVal.textContent = `${pct}%`;
+    for (const [val, b] of presetBtns.entries()) {
+      b.classList.toggle('is-active', pct === val);
+    }
   };
 
   const updateOverlayStats = (state) => {
@@ -292,7 +347,11 @@ function createApp() {
     flyRightWorkspace.classList.toggle('hidden', !isFly);
 
     for (const [name, b] of subtabButtons.entries()) {
-      b.classList.toggle('is-active', state.ui.designTab === name);
+      const active = state.ui.designTab === name;
+      b.classList.toggle('is-active', active);
+      if (active && !isFly) {
+        b.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      }
     }
     btnUndo.disabled = !store.canUndo();
   };
@@ -304,6 +363,7 @@ function createApp() {
   const applyStoreUpdate = (state, meta) => {
     statusBar.setStatus(meta.status);
     syncTabsVisibility(state);
+    syncDisplayControls(state);
 
     for (const d of meta.dirty || ['all']) {
       pendingDirty.add(d);
@@ -312,7 +372,7 @@ function createApp() {
     const flush = () => {
       const dirtyList = Array.from(pendingDirty);
       pendingDirty.clear();
-      const geoDirty = dirtyList.filter((d) => d !== 'performance' && d !== 'ui');
+      const geoDirty = dirtyList.filter((d) => d !== 'performance' && d !== 'ui' && d !== 'display');
       if (geoDirty.length > 0) {
         aircraftBuilder.rebuild(state, geoDirty);
         viewport.updateBoundsFromState(state);
@@ -320,13 +380,16 @@ function createApp() {
         viewport.requestRender();
       } else {
         aircraftBuilder.applyControlDeflections(state);
+        aircraftBuilder.applyDisplayAppearance(state);
         viewport.requestRender();
       }
-      panels.render();
+      if (!dirtyList.every((d) => d === 'display')) {
+        panels.render();
+      }
     };
 
-    // Immediate for tab/UI switches; lightweight micro-debounce for rapid field edits
-    if (meta.dirty?.includes('ui') || meta.dirty?.includes('all')) {
+    // Immediate for tab/UI/display switches; lightweight micro-debounce for rapid field edits
+    if (meta.dirty?.includes('ui') || meta.dirty?.includes('all') || meta.dirty?.includes('display')) {
       clearTimeout(rebuildTimer);
       flush();
     } else {
@@ -443,6 +506,75 @@ function createApp() {
     }
   });
 
+  // Glass View & Transparency % Handlers
+  btnGlass.addEventListener('click', () => {
+    store.update(
+      (d) => {
+        if (!d.display) d.display = { glassMode: false, transparencyPct: 0 };
+        d.display.glassMode = !d.display.glassMode;
+        if (d.display.glassMode && d.display.transparencyPct === 0) {
+          d.display.transparencyPct = 65;
+        } else if (!d.display.glassMode && d.display.transparencyPct === 65) {
+          d.display.transparencyPct = 0;
+        }
+      },
+      {
+        dirty: ['display'],
+        status: store.getState().display?.glassMode
+          ? 'Glass view OFF'
+          : 'Glass view ON (65% transparency)',
+      }
+    );
+  });
+
+  transpSlider.addEventListener('input', () => {
+    const pct = Number(transpSlider.value);
+    store.update(
+      (d) => {
+        if (!d.display) d.display = { glassMode: false, transparencyPct: 0 };
+        d.display.transparencyPct = pct;
+        if (pct === 0) d.display.glassMode = false;
+      },
+      {
+        dirty: ['display'],
+        recordUndo: false,
+        status: `Aircraft transparency = ${pct}%`,
+      }
+    );
+  });
+
+  transpSlider.addEventListener('change', () => {
+    const pct = Number(transpSlider.value);
+    store.update(
+      (d) => {
+        if (!d.display) d.display = { glassMode: false, transparencyPct: 0 };
+        d.display.transparencyPct = pct;
+        if (pct === 0) d.display.glassMode = false;
+      },
+      {
+        dirty: ['display'],
+        recordUndo: true,
+        status: `Aircraft transparency set to ${pct}%`,
+      }
+    );
+  });
+
+  for (const [pct, b] of presetBtns.entries()) {
+    b.addEventListener('click', () => {
+      store.update(
+        (d) => {
+          if (!d.display) d.display = { glassMode: false, transparencyPct: 0 };
+          d.display.transparencyPct = pct;
+          if (pct === 0) d.display.glassMode = false;
+        },
+        {
+          dirty: ['display'],
+          status: pct === 0 ? 'Solid surface view (0% transparency)' : `Aircraft transparency set to ${pct}%`,
+        }
+      );
+    });
+  }
+
   // Initial Build & Paint
   const initState = store.getState();
   aircraftBuilder.rebuild(initState, ['all']);
@@ -450,6 +582,7 @@ function createApp() {
   updateOverlayStats(initState);
   syncTabsVisibility(initState);
   syncCameraToolButtons();
+  syncDisplayControls(initState);
   panels.render();
   viewport.requestRender();
 }

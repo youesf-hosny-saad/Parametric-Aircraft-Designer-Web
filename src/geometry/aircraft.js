@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { buildCockpitGeometryData } from './cockpit.js';
 import { buildHorizontalControlSurface, buildRudderSurfaces } from './controlSurface.js';
+import { buildEnginesGeometryData } from './engine.js';
 import { buildHorizontalFairingMeshes, buildVerticalFairingMeshes } from './fairing.js';
 import { buildFuselageGeometryData } from './fuselage.js';
 import { buildInletGeometryData } from './inlet.js';
@@ -42,12 +43,27 @@ function disposeGroupContents(group) {
 }
 
 function makeSurfaceMaterial(hexColor, opts = {}) {
-  return new THREE.MeshStandardMaterial({
+  const baseRoughness = opts.roughness ?? 0.38;
+  const baseMetalness = opts.metalness ?? 0.22;
+  const baseClearcoat = opts.clearcoat ?? 0;
+  const baseClearcoatRoughness = opts.clearcoatRoughness ?? 0.1;
+  const mat = new THREE.MeshPhysicalMaterial({
     color: new THREE.Color(hexColor || '#9a9a9a'),
-    roughness: opts.roughness ?? 0.38,
-    metalness: opts.metalness ?? 0.22,
+    roughness: baseRoughness,
+    metalness: baseMetalness,
+    clearcoat: baseClearcoat,
+    clearcoatRoughness: baseClearcoatRoughness,
+    reflectivity: 0.65,
     side: THREE.DoubleSide,
   });
+  mat.userData.baseSurface = {
+    roughness: baseRoughness,
+    metalness: baseMetalness,
+    clearcoat: baseClearcoat,
+    clearcoatRoughness: baseClearcoatRoughness,
+    isCanopy: Boolean(opts.isCanopy),
+  };
+  return mat;
 }
 
 export class AircraftBuilder {
@@ -63,6 +79,7 @@ export class AircraftBuilder {
       verticalTail: new THREE.Group(),
       cockpit: new THREE.Group(),
       inlet: new THREE.Group(),
+      engines: new THREE.Group(),
     };
 
     for (const [key, grp] of Object.entries(this.groups)) {
@@ -116,8 +133,12 @@ export class AircraftBuilder {
     if (all || dirty.includes('inlet')) {
       this.rebuildInlet(state);
     }
+    if (all || dirty.includes('engines') || dirty.includes('wing') || dirty.includes('fuselage')) {
+      this.rebuildEngines(state);
+    }
 
     this.applyControlDeflections(state);
+    this.applyDisplayAppearance(state);
   }
 
   rebuildFuselage(state) {
@@ -341,13 +362,12 @@ export class AircraftBuilder {
     if (!ck.on) return;
 
     const { meshData } = buildCockpitGeometryData(ck, state.fuselage);
-    const mat = new THREE.MeshPhysicalMaterial({
-      color: new THREE.Color(ck.color || '#465d75'),
+    const mat = makeSurfaceMaterial(ck.color || '#465d75', {
       roughness: 0.12,
       metalness: 0.25,
       clearcoat: 1.0,
       clearcoatRoughness: 0.08,
-      side: THREE.DoubleSide,
+      isCanopy: true,
     });
     const mesh = new THREE.Mesh(createBufferGeometry(meshData), mat);
     mesh.castShadow = true;
@@ -375,6 +395,50 @@ export class AircraftBuilder {
     });
   }
 
+  rebuildEngines(state) {
+    const grp = this.groups.engines;
+    disposeGroupContents(grp);
+    const eng = state.engines;
+    if (!eng || !eng.on) {
+      grp.visible = false;
+      return;
+    }
+    grp.visible = true;
+
+    const { cowls, nozzles, darkInteriors, pylons } = buildEnginesGeometryData(eng, state);
+    const cowlMat = makeSurfaceMaterial(eng.color || '#6e7378', { roughness: 0.32, metalness: 0.35 });
+    const nozzleMat = makeSurfaceMaterial('#35393f', { roughness: 0.28, metalness: 0.55 });
+    const darkMat = makeSurfaceMaterial('#181a1d', { roughness: 0.88, metalness: 0.08 });
+    const pylonMat = makeSurfaceMaterial('#8c9096', { roughness: 0.38, metalness: 0.24 });
+
+    cowls.forEach((c, idx) => {
+      const m = new THREE.Mesh(createBufferGeometry(c), idx === 0 ? cowlMat : cowlMat.clone());
+      m.castShadow = true;
+      m.receiveShadow = true;
+      grp.add(m);
+    });
+    if (cowls.length === 0) cowlMat.dispose();
+
+    nozzles.forEach((n, idx) => {
+      const m = new THREE.Mesh(createBufferGeometry(n), idx === 0 ? nozzleMat : nozzleMat.clone());
+      m.castShadow = true;
+      grp.add(m);
+    });
+    if (nozzles.length === 0) nozzleMat.dispose();
+
+    darkInteriors.forEach((d, idx) => {
+      grp.add(new THREE.Mesh(createBufferGeometry(d), idx === 0 ? darkMat : darkMat.clone()));
+    });
+    if (darkInteriors.length === 0) darkMat.dispose();
+
+    pylons.forEach((p, idx) => {
+      const m = new THREE.Mesh(createBufferGeometry(p), idx === 0 ? pylonMat : pylonMat.clone());
+      m.castShadow = true;
+      grp.add(m);
+    });
+    if (pylons.length === 0) pylonMat.dispose();
+  }
+
   /**
    * Apply current deflection angles [deg] to all active control surface hinge pivots.
    * @param {object} state
@@ -397,6 +461,56 @@ export class AircraftBuilder {
     for (const p of this.hingePivots.rudder) {
       p.group.quaternion.setFromAxisAngle(p.axis, rudDeg * p.sign * DEG_TO_RAD);
     }
+  }
+
+  /**
+   * Apply Glass view mode and global transparency percentage [0..95] across all aircraft meshes.
+   * @param {any} state
+   */
+  applyDisplayAppearance(state) {
+    const disp = state.display || { glassMode: false, transparencyPct: 0 };
+    const pct = Math.max(0, Math.min(95, Number(disp.transparencyPct) || 0));
+    const glass = Boolean(disp.glassMode);
+    const opacity = Math.max(0.05, Math.min(1, 1 - pct / 100));
+    const isTranslucent = opacity < 0.995;
+
+    this.root.traverse((node) => {
+      if (!node.isMesh || !node.material) return;
+      const mats = Array.isArray(node.material) ? node.material : [node.material];
+      for (const m of mats) {
+        const base = m.userData?.baseSurface;
+        if (!base) continue;
+
+        if (glass) {
+          m.roughness = 0.08;
+          m.metalness = 0.12;
+          m.clearcoat = 1.0;
+          m.clearcoatRoughness = 0.06;
+          m.reflectivity = 0.95;
+          m.envMapIntensity = 1.55;
+        } else {
+          m.roughness = base.roughness;
+          m.metalness = base.metalness;
+          m.clearcoat = base.clearcoat;
+          m.clearcoatRoughness = base.clearcoatRoughness;
+          m.reflectivity = 0.65;
+          m.envMapIntensity = 1.0;
+        }
+
+        // Preserve slightly higher visibility on canopy when full glass is active
+        const matOpacity = base.isCanopy && isTranslucent ? Math.min(0.85, opacity + 0.12) : opacity;
+        m.transparent = isTranslucent;
+        m.opacity = matOpacity;
+        m.depthWrite = !isTranslucent;
+        m.needsUpdate = true;
+      }
+
+      if (isTranslucent) {
+        node.renderOrder = 1;
+      } else {
+        node.renderOrder = 0;
+      }
+    });
   }
 
   /**

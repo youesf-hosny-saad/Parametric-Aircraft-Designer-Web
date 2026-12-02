@@ -462,6 +462,52 @@ button:disabled {
   height: 24px;
 }
 
+.tools-display-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 5px;
+  padding-top: 5px;
+  border-top: 1px solid var(--border-light);
+}
+
+.tools-display-row button {
+  font-size: 10.5px;
+  font-weight: 500;
+  padding: 2px 8px;
+  height: 22px;
+}
+
+.tools-disp-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #222222;
+}
+
+.tools-transp-slider {
+  width: 120px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.tools-transp-val {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  min-width: 30px;
+  text-align: right;
+  color: #111111;
+}
+
+.tools-pct-btn {
+  min-width: 36px;
+}
+
 /* Group boxes & Form fields inside Design / Fly panels */
 .group-box {
   border: 1px solid var(--border-light);

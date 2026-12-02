@@ -21,6 +21,13 @@ export function getSectionRole(index1, n) {
     const map7 = { 1: 'NOSE', 4: 'COCKPIT', 5: 'COCKPIT', 6: 'AFT BODY', 7: 'ENGINE EXIT' };
     return map7[index1] || '';
   }
+  if (n === 12) {
+    if (index1 === 1) return 'NOSE';
+    if (index1 >= 5 && index1 <= 8) return 'COCKPIT';
+    if (index1 === 11) return 'AFT BODY';
+    if (index1 === 12) return 'ENGINE EXIT';
+    return '';
+  }
   if (n === 18) {
     if (index1 === 1) return 'NOSE';
     if (index1 >= 8 && index1 <= 12) return 'COCKPIT';

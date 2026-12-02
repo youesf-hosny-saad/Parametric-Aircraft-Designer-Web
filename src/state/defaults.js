@@ -4,24 +4,29 @@
  * Units: meters and degrees.
  */
 
+import { resampleFuselageSections } from '../geometry/fuselage.js';
+
 export const FUSELAGE_SHAPES = ['Pentagon', 'Ellipse', 'Rectangle', 'Diamond', 'Hexagon'];
 export const FUSELAGE_PTS_OPTIONS = [6, 12, 16, 20, 24, 32];
 
+const BASE_FIGHTER_ROWS_7 = [
+  { x: 0, z: -0.80, upperZ: -0.777, lowerZ: -0.820, rightY: 0.033, pts: 6 },
+  { x: 3, z: -0.217, upperZ: 0.405, lowerZ: -0.838, rightY: 1.01, pts: 24 },
+  { x: 6, z: 0.00, upperZ: 0.95, lowerZ: -0.90, rightY: 1.40, pts: 24 },
+  { x: 9, z: 0.166, upperZ: 1.158, lowerZ: -0.872, rightY: 1.583, pts: 24 },
+  { x: 12, z: 0.176, upperZ: 1.116, lowerZ: -0.780, rightY: 1.678, pts: 24 },
+  { x: 15, z: 0.232, upperZ: 1.093, lowerZ: -0.639, rightY: 1.29, pts: 24 },
+  { x: 18, z: 0.325, upperZ: 0.953, lowerZ: -0.246, rightY: 1.00, pts: 24 },
+];
+
 /**
- * Create the default N=7 fuselage sections (L = 18 m).
+ * Create the default Version 2 fuselage sections (N = 12, L = 18 m).
+ * Resamples the baseline fighter stations via monotone cubic PCHIP.
+ * @param {number} [n=12]
  * @returns {Array<any>}
  */
-export function createDefaultSections() {
-  const rows = [
-    { x: 0, z: -0.80, upperZ: -0.777, lowerZ: -0.820, rightY: 0.033, pts: 6 },
-    { x: 3, z: -0.217, upperZ: 0.405, lowerZ: -0.838, rightY: 1.01, pts: 24 },
-    { x: 6, z: 0.00, upperZ: 0.95, lowerZ: -0.90, rightY: 1.40, pts: 24 },
-    { x: 9, z: 0.166, upperZ: 1.158, lowerZ: -0.872, rightY: 1.583, pts: 24 },
-    { x: 12, z: 0.176, upperZ: 1.116, lowerZ: -0.780, rightY: 1.678, pts: 24 },
-    { x: 15, z: 0.232, upperZ: 1.093, lowerZ: -0.639, rightY: 1.29, pts: 24 },
-    { x: 18, z: 0.325, upperZ: 0.953, lowerZ: -0.246, rightY: 1.00, pts: 24 },
-  ];
-  return rows.map((r) => ({
+export function createDefaultSections(n = 12) {
+  const base7 = BASE_FIGHTER_ROWS_7.map((r) => ({
     x: r.x,
     z: r.z,
     upperZ: r.upperZ,
@@ -33,29 +38,35 @@ export function createDefaultSections() {
     baseWidth: Number((r.rightY * 0.9).toFixed(3)),
     topWidth: 0,
   }));
+  if (n === 7) return base7;
+  return resampleFuselageSections(base7, n, 18);
 }
 
 /**
- * Create a deep copy of the default aircraft + performance state.
- * @returns {object}
+ * Create a deep copy of the default aircraft + performance state (Version 2).
+ * @returns {any}
  */
 export function createDefaultConfig() {
   return {
     ui: {
       topTab: 'Design',
       designTab: 'Fuselage',
-      selectedSectionIndex: 4, // 0-indexed -> Section 5 (or user can select any)
+      selectedSectionIndex: 7, // 0-indexed -> Section 8 - COCKPIT (in N=12)
       editMode: 'Cross Section',
       units: 'SI',
+    },
+    display: {
+      glassMode: false,
+      transparencyPct: 0,
     },
     fuselage: {
       on: true,
       showEdges: true,
       showSelectedSection: true,
       length: 18,
-      nSections: 7,
+      nSections: 12,
       color: '#9a9a9a',
-      sections: createDefaultSections(),
+      sections: createDefaultSections(12),
     },
     wing: {
       on: true,
@@ -259,6 +270,26 @@ export function createDefaultConfig() {
       length: 4.2,
       lipSweep: 18,
       color: '#7a7a7a',
+    },
+    engines: {
+      on: true,
+      count: 2,
+      placement: 'rear-fuselage',
+      x: 15.6,
+      yOffset: 0.52,
+      outerSpacing: 0.92,
+      z: 0.30,
+      centerX: 15.5,
+      centerZ: 1.02,
+      length: 2.65,
+      diameter: 0.88,
+      inletRatio: 0.92,
+      nozzleRatio: 0.78,
+      nozzleLength: 0.58,
+      pitchDeg: 0,
+      toeDeg: 0,
+      showPylons: false,
+      color: '#6e7378',
     },
     performance: {
       mtowKg: 16500,

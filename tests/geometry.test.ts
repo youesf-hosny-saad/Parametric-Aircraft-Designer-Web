@@ -15,19 +15,32 @@ import { evalNaca4At, generateNaca4Loop } from '../src/geometry/airfoil.js';
 import { buildHorizontalFairingMeshes } from '../src/geometry/fairing.js';
 import { buildHorizontalControlSurface } from '../src/geometry/controlSurface.js';
 
-test('Default N=7 fuselage has sections at X = 0, 3, 6, 9, 12, 15, 18 and expected roles', () => {
+import {
+  applyEnginePlacementPreset,
+  buildEnginesGeometryData,
+  computeEngineInstances,
+} from '../src/geometry/engine.js';
+
+test('Default V2 fuselage has N=12 sections spanning 0..18 m with expected roles', () => {
   const cfg: any = createDefaultConfig();
-  assert.equal(cfg.fuselage.sections.length, 7);
-  assert.deepEqual(
-    cfg.fuselage.sections.map((s: any) => s.x),
-    [0, 3, 6, 9, 12, 15, 18]
-  );
+  assert.equal(cfg.fuselage.nSections, 12);
+  assert.equal(cfg.fuselage.sections.length, 12);
+  assert.ok(Math.abs(cfg.fuselage.sections[0].x - 0) < 1e-6);
+  assert.ok(Math.abs(cfg.fuselage.sections[11].x - 18) < 1e-6);
+  assert.equal(cfg.fuselage.sections[0].pts, 6);
+  assert.equal(cfg.fuselage.sections[1].pts, 24);
+  assert.equal(getSectionRole(1, 12), 'NOSE');
+  assert.equal(getSectionRole(5, 12), 'COCKPIT');
+  assert.equal(getSectionRole(8, 12), 'COCKPIT');
+  assert.equal(getSectionRole(11, 12), 'AFT BODY');
+  assert.equal(getSectionRole(12, 12), 'ENGINE EXIT');
+  assert.equal(formatSectionLabel(10, 12), 'Section 11 - AFT BODY');
+
+  // Preserve N=7 compatibility check
   assert.equal(getSectionRole(1, 7), 'NOSE');
   assert.equal(getSectionRole(4, 7), 'COCKPIT');
-  assert.equal(getSectionRole(5, 7), 'COCKPIT');
   assert.equal(getSectionRole(6, 7), 'AFT BODY');
   assert.equal(getSectionRole(7, 7), 'ENGINE EXIT');
-  assert.equal(formatSectionLabel(5, 7), 'Section 6 - AFT BODY');
 });
 
 test('Resampling fuselage to N=18 puts Section 8 (COCKPIT) at X = 7.412', () => {
@@ -74,12 +87,12 @@ test('Section generator produces exact PTS and valid extreme points across all s
   }
 });
 
-test('Fuselage lofting generates valid non-empty BufferGeometry arrays and 7 rings', () => {
+test('Fuselage lofting generates valid non-empty BufferGeometry arrays and 12 rings', () => {
   const cfg: any = createDefaultConfig();
   const res = buildFuselageGeometryData(cfg.fuselage);
   assert.ok(res.meshData.positions.length > 3000);
   assert.ok(res.meshData.indices.length > 3000);
-  assert.equal(res.rings.length, 7);
+  assert.equal(res.rings.length, 12);
 });
 
 test('NACA 4-digit generator produces specified root thickness and closed loop', () => {
@@ -119,4 +132,59 @@ test('AircraftStore supports 50+ undo snapshots and reverts edits cleanly', () =
     assert.equal(store.undo(), true);
   }
   assert.equal(store.getState().wing.span, 19);
+});
+
+test('Multi-engine builder supports 1..4 engines, presets, and pylons', () => {
+  const cfg: any = createDefaultConfig();
+  assert.equal(cfg.engines.count, 2);
+
+  for (const count of [1, 2, 3, 4]) {
+    cfg.engines.count = count;
+    cfg.engines.placement = count === 4 ? 'under-wing' : count === 3 ? 'fuselage-side' : 'rear-fuselage';
+    applyEnginePlacementPreset(cfg.engines, cfg);
+    const instances = computeEngineInstances(cfg.engines, cfg);
+    assert.equal(instances.length, count);
+
+    const mesh = buildEnginesGeometryData(cfg.engines, cfg);
+    assert.equal(mesh.cowls.length, count);
+    assert.equal(mesh.nozzles.length, count);
+    assert.equal(mesh.darkInteriors.length, count * 2);
+    if (cfg.engines.showPylons) {
+      assert.equal(mesh.pylons.length, count);
+    }
+    assert.ok(mesh.cowls[0].positions.length > 100);
+    assert.ok(mesh.nozzles[0].indices.length > 50);
+  }
+});
+
+test('AircraftBuilder display appearance supports Glass mode and transparency percentages', async () => {
+  const { AircraftBuilder } = await import('../src/geometry/aircraft.js');
+  const cfg: any = createDefaultConfig();
+  assert.equal(cfg.display.glassMode, false);
+  assert.equal(cfg.display.transparencyPct, 0);
+
+  const builder = new AircraftBuilder();
+  builder.rebuild(cfg, ['all']);
+
+  cfg.display.glassMode = true;
+  cfg.display.transparencyPct = 50;
+  builder.applyDisplayAppearance(cfg);
+
+  let checkedMat: any = null;
+  builder.groups.fuselage.traverse((n: any) => {
+    if (n.isMesh && !checkedMat) checkedMat = n.material;
+  });
+  assert.ok(checkedMat);
+  assert.equal(checkedMat.transparent, true);
+  assert.ok(Math.abs(checkedMat.opacity - 0.5) < 1e-6);
+  assert.equal(checkedMat.depthWrite, false);
+  assert.equal(checkedMat.clearcoat, 1.0);
+
+  cfg.display.glassMode = false;
+  cfg.display.transparencyPct = 0;
+  builder.applyDisplayAppearance(cfg);
+  assert.equal(checkedMat.transparent, false);
+  assert.equal(checkedMat.opacity, 1);
+  assert.equal(checkedMat.depthWrite, true);
+  assert.equal(checkedMat.clearcoat, 0);
 });

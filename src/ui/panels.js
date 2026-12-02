@@ -3,6 +3,7 @@
  */
 
 import Chart from 'chart.js/auto';
+import { applyEnginePlacementPreset, ENGINE_PLACEMENTS } from '../geometry/engine.js';
 import { formatSectionLabel, resampleFuselageSections } from '../geometry/fuselage.js';
 import { computeBreakChord } from '../geometry/planform.js';
 import { analyzeFlightPerformance } from '../performance/aero.js';
@@ -66,6 +67,9 @@ export class PanelsRenderer {
         break;
       case 'Air Inlet':
         this.renderAirInletTab(state);
+        break;
+      case 'Engines':
+        this.renderEnginesTab(state);
         break;
       default:
         this.renderFuselageTab(state);
@@ -1640,6 +1644,185 @@ export class PanelsRenderer {
     this.panelContainer.appendChild(box);
   }
 
+  renderEnginesTab(state) {
+    const eng = state.engines;
+    const isImp = state.ui.units === 'Imperial';
+
+    const topBox = createGroupBox('Engines - Count & Placement');
+    const hdr = document.createElement('div');
+    hdr.className = 'field-row';
+    hdr.style.justifyContent = 'space-between';
+    hdr.appendChild(
+      createCheckbox({
+        label: 'ENGINES ON',
+        checked: eng.on,
+        onChange: (val) =>
+          this.store.update(
+            (d) => {
+              d.engines.on = val;
+            },
+            { dirty: ['engines'], status: `Engines ${val ? 'ON' : 'OFF'}` }
+          ),
+      })
+    );
+    hdr.appendChild(
+      createColorButton({
+        label: 'COLOR',
+        color: eng.color,
+        onChange: (hex) =>
+          this.store.update(
+            (d) => {
+              d.engines.color = hex;
+            },
+            { dirty: ['engines'], status: `Engine cowl color set to ${hex}` }
+          ),
+      })
+    );
+    topBox.appendChild(hdr);
+
+    topBox.appendChild(
+      createSelect({
+        label: 'Number of Engines',
+        options: [
+          { value: 1, label: '1 Engine (Single)' },
+          { value: 2, label: '2 Engines (Twin)' },
+          { value: 3, label: '3 Engines (Tri-Engine)' },
+          { value: 4, label: '4 Engines (Quad)' },
+        ],
+        value: eng.count,
+        wideLabel: true,
+        onChange: (val) => {
+          const nextCount = Number(val);
+          this.store.update(
+            (d) => {
+              const prevCount = Math.max(1, d.engines.count || 1);
+              d.engines.count = nextCount;
+              if (d.engines.placement !== 'custom') {
+                applyEnginePlacementPreset(d.engines, d);
+              }
+              const ratio = nextCount / prevCount;
+              d.performance.seaLevelThrustN = Math.round(d.performance.seaLevelThrustN * ratio);
+              d.performance.seaLevelPowerW = Math.round(d.performance.seaLevelPowerW * ratio);
+            },
+            {
+              dirty: ['engines', 'performance'],
+              status: `Engine count set to ${nextCount} (${eng.placement})`,
+            }
+          );
+        },
+      })
+    );
+
+    topBox.appendChild(
+      createSelect({
+        label: 'Placement',
+        options: ENGINE_PLACEMENTS,
+        value: eng.placement,
+        wideLabel: true,
+        onChange: (val) =>
+          this.store.update(
+            (d) => {
+              d.engines.placement = val;
+              if (val !== 'custom') {
+                applyEnginePlacementPreset(d.engines, d);
+              }
+            },
+            {
+              dirty: ['engines'],
+              status: `Engine placement changed to ${val}`,
+            }
+          ),
+      })
+    );
+
+    topBox.appendChild(
+      createCheckbox({
+        label: 'SHOW MOUNTING PYLONS',
+        checked: eng.showPylons,
+        onChange: (val) =>
+          this.store.update(
+            (d) => {
+              d.engines.showPylons = val;
+            },
+            { dirty: ['engines'], status: `Engine pylons ${val ? 'ON' : 'OFF'}` }
+          ),
+      })
+    );
+
+    const perEngThrustKN = (state.performance.seaLevelThrustN / Math.max(1, eng.count)) * 0.001;
+    const perEngThrustLbf = (state.performance.seaLevelThrustN / Math.max(1, eng.count)) * 0.224809;
+    const propInfo = document.createElement('div');
+    propInfo.className = 'note-text';
+    propInfo.textContent = isImp
+      ? `Total SL Thrust: ${(state.performance.seaLevelThrustN * 0.224809).toFixed(0)} lbf (${eng.count} x ${perEngThrustLbf.toFixed(0)} lbf)`
+      : `Total SL Thrust: ${(state.performance.seaLevelThrustN * 0.001).toFixed(1)} kN (${eng.count} x ${perEngThrustKN.toFixed(1)} kN)`;
+    topBox.appendChild(propInfo);
+    this.panelContainer.appendChild(topBox);
+
+    const posBox = createGroupBox('Position & Spacing');
+    const addEngNum = (box, label, key, step, min, max, dec = 2) => {
+      box.appendChild(
+        createNumberStepper({
+          label,
+          value: eng[key],
+          step,
+          min,
+          max,
+          decimals: dec,
+          wideLabel: true,
+          onChange: (val) =>
+            this.store.update(
+              (d) => {
+                d.engines[key] = val;
+              },
+              { dirty: ['engines'], status: `Engines ${label} = ${val}` }
+            ),
+        })
+      );
+    };
+
+    addEngNum(posBox, 'Axial X [m]', 'x', 0.25, -2, 45, 2);
+    addEngNum(posBox, eng.count === 1 ? 'Lateral Y [m]' : 'Inner Y offset [m]', 'yOffset', 0.1, eng.count === 1 ? -10 : 0.05, 15, 2);
+    if (eng.count === 4) {
+      addEngNum(posBox, 'Outer Y gap [m]', 'outerSpacing', 0.1, 0.3, 12, 2);
+    }
+    addEngNum(posBox, 'Vertical Z [m]', 'z', 0.05, -5, 6, 2);
+    if (eng.count === 3) {
+      addEngNum(posBox, 'Center Eng X [m]', 'centerX', 0.25, -2, 45, 2);
+      addEngNum(posBox, 'Center Eng Z [m]', 'centerZ', 0.05, -5, 8, 2);
+    }
+    this.panelContainer.appendChild(posBox);
+
+    const geoBox = createGroupBox('Nacelle & Nozzle Geometry');
+    addEngNum(geoBox, 'Nacelle Length [m]', 'length', 0.15, 0.5, 12, 2);
+    addEngNum(geoBox, 'Diameter [m]', 'diameter', 0.05, 0.2, 4, 2);
+    addEngNum(geoBox, 'Nozzle Length [m]', 'nozzleLength', 0.05, 0.1, 3, 2);
+    addEngNum(geoBox, 'Inlet Ratio', 'inletRatio', 0.02, 0.4, 1.15, 2);
+    addEngNum(geoBox, 'Nozzle Ratio', 'nozzleRatio', 0.02, 0.4, 1.1, 2);
+    addEngNum(geoBox, 'Pitch [deg]', 'pitchDeg', 1, -20, 20, 1);
+    addEngNum(geoBox, 'Toe Angle [deg]', 'toeDeg', 1, -20, 20, 1);
+
+    const rstRow = document.createElement('div');
+    rstRow.className = 'field-row';
+    rstRow.style.marginTop = '4px';
+    const btnSnap = document.createElement('button');
+    btnSnap.type = 'button';
+    btnSnap.textContent = 'AUTO-FIT PRESET';
+    btnSnap.addEventListener('click', () => {
+      this.store.update(
+        (d) => {
+          if (d.engines.placement === 'custom') d.engines.placement = 'rear-fuselage';
+          applyEnginePlacementPreset(d.engines, d);
+        },
+        { dirty: ['engines'], status: `Engines aligned to ${eng.placement} preset` }
+      );
+    });
+    rstRow.appendChild(btnSnap);
+    geoBox.appendChild(rstRow);
+
+    this.panelContainer.appendChild(geoBox);
+  }
+
   renderFlyLeftPanel(state) {
     const perf = state.performance;
     const isImp = state.ui.units === 'Imperial';
@@ -1803,8 +1986,8 @@ export class PanelsRenderer {
       </thead>
       <tbody>
         <tr>
-          <td>Wing Area S</td>
-          <td class="num">${(perf.wingMetrics.area * uArea).toFixed(2)} ${lArea}</td>
+          <td>Wing Area S / Engines</td>
+          <td class="num">${(perf.wingMetrics.area * uArea).toFixed(2)} ${lArea} (${state.engines?.count || 1}x)</td>
           <td>Stall Speed Vs (Clean)</td>
           <td class="num">${(perf.vsClean * uSpeed).toFixed(1)} ${lSpeed}</td>
           <td>Take-off Ground Roll</td>
